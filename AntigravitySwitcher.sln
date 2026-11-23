@@ -1,0 +1,43 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{FF904F25-BC94-4D10-9ED2-DBE1AE0D9E3C}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AntigravitySwitcher.Core", "src\AntigravitySwitcher.Core\AntigravitySwitcher.Core.csproj", "{28387A4F-F0B9-4910-8EEC-8F8A2F14AFB9}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{714BEF19-3224-47BB-86AD-0C276F9332FD}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AntigravitySwitcher.Tests", "tests\AntigravitySwitcher.Tests\AntigravitySwitcher.Tests.csproj", "{362D0A69-B687-4C23-B936-ED4EB9189BF8}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AntigravitySwitcher.App", "src\AntigravitySwitcher.App\AntigravitySwitcher.App.csproj", "{25E2F5B7-A496-4CB0-B7AD-1BCCD8963BF1}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{28387A4F-F0B9-4910-8EEC-8F8A2F14AFB9}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{28387A4F-F0B9-4910-8EEC-8F8A2F14AFB9}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{28387A4F-F0B9-4910-8EEC-8F8A2F14AFB9}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{28387A4F-F0B9-4910-8EEC-8F8A2F14AFB9}.Release|Any CPU.Build.0 = Release|Any CPU
+		{362D0A69-B687-4C23-B936-ED4EB9189BF8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{362D0A69-B687-4C23-B936-ED4EB9189BF8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{362D0A69-B687-4C23-B936-ED4EB9189BF8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{362D0A69-B687-4C23-B936-ED4EB9189BF8}.Release|Any CPU.Build.0 = Release|Any CPU
+		{25E2F5B7-A496-4CB0-B7AD-1BCCD8963BF1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{25E2F5B7-A496-4CB0-B7AD-1BCCD8963BF1}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{25E2F5B7-A496-4CB0-B7AD-1BCCD8963BF1}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{25E2F5B7-A496-4CB0-B7AD-1BCCD8963BF1}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{28387A4F-F0B9-4910-8EEC-8F8A2F14AFB9} = {FF904F25-BC94-4D10-9ED2-DBE1AE0D9E3C}
+		{362D0A69-B687-4C23-B936-ED4EB9189BF8} = {714BEF19-3224-47BB-86AD-0C276F9332FD}
+		{25E2F5B7-A496-4CB0-B7AD-1BCCD8963BF1} = {FF904F25-BC94-4D10-9ED2-DBE1AE0D9E3C}
+	EndGlobalSection
+EndGlobal

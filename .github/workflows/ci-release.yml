@@ -1,0 +1,51 @@
+name: Build & Release
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore AntigravitySwitcher.sln
+
+      - name: Build (Release)
+        run: dotnet build AntigravitySwitcher.sln -c Release --no-restore
+
+      - name: Run unit tests
+        run: dotnet test AntigravitySwitcher.sln -c Release --no-build --verbosity normal
+
+      - name: Publish portable Windows x64 package
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          dotnet publish src/AntigravitySwitcher.App/AntigravitySwitcher.App.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=false `
+            -o publish/AntigravitySwitcher-win-x64
+          Compress-Archive -Path publish/AntigravitySwitcher-win-x64/* -DestinationPath AntigravitySwitcher-win-x64.zip
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: AntigravitySwitcher-win-x64.zip
+          generate_release_notes: true
