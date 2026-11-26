@@ -38,6 +38,31 @@ public sealed class SwitcherEngine
 
     public bool IsSharedChatsEnabled(AccountProfile profile) => _linker.IsSharedModeEnabled(profile);
 
+    public string? GetDetectedSkinWatcherPath()
+    {
+        if (!string.IsNullOrWhiteSpace(Config.SkinWatcherPath) && File.Exists(Config.SkinWatcherPath))
+            return Config.SkinWatcherPath;
+
+        var defaultWatcher = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "agy-claude-style",
+            "agy-claude-style-watcher.exe");
+
+        return File.Exists(defaultWatcher) ? defaultWatcher : null;
+    }
+
+    public bool IsSkinAvailable => !string.IsNullOrWhiteSpace(GetDetectedSkinWatcherPath());
+
+    public bool IsSkinEnabled => IsSkinAvailable && (Config.EnableSkin ?? true);
+
+    public void SetSkinEnabled(bool enabled)
+    {
+        Config.EnableSkin = enabled;
+        _discovery.Save(_configFilePath, Config);
+    }
+
+    private string? GetActiveSkinWatcherPath() => IsSkinEnabled ? GetDetectedSkinWatcherPath() : null;
+
     public async Task SetSharedChatsAsync(string profileId, bool enabled, CancellationToken ct = default)
     {
         var profile = Config.Profiles.FirstOrDefault(p =>
@@ -192,7 +217,7 @@ public sealed class SwitcherEngine
         }
         else
         {
-            _processController.LaunchProfile(target, Config.AntigravityExePath);
+            _processController.LaunchProfile(target, Config.AntigravityExePath, GetActiveSkinWatcherPath());
         }
 
         Config.LastActiveProfileId = target.Id;
@@ -212,7 +237,7 @@ public sealed class SwitcherEngine
         }
         else
         {
-            _processController.LaunchProfile(target, Config.AntigravityExePath);
+            _processController.LaunchProfile(target, Config.AntigravityExePath, GetActiveSkinWatcherPath());
         }
 
         Config.LastActiveProfileId = target.Id;

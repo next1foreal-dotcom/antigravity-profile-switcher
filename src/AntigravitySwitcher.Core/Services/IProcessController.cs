@@ -6,13 +6,15 @@ public static class LaunchSpecBuilder
 {
     public const string MockSshConnection = "127.0.0.1 1234 127.0.0.1 22";
 
-    public static ProfileLaunchSpec Build(AccountProfile profile, string antigravityExePath)
+    public static ProfileLaunchSpec Build(AccountProfile profile, string antigravityExePath, bool enableRemoteDebugging = false)
     {
+        var debugFlag = enableRemoteDebugging ? "--remote-debugging-port=0" : string.Empty;
+
         if (profile.IsDefaultProfile)
         {
             return new ProfileLaunchSpec(
                 ExePath: antigravityExePath,
-                Arguments: string.Empty,
+                Arguments: debugFlag,
                 EnvironmentOverrides: new Dictionary<string, string>(),
                 DirectoriesToEnsure: Array.Empty<string>(),
                 ClearSshConnection: true);
@@ -31,10 +33,14 @@ public static class LaunchSpecBuilder
             ["LOCALAPPDATA"] = local,
         };
 
+        var args = enableRemoteDebugging
+            ? $"--user-data-dir=\"{userData}\" --remote-debugging-port=0"
+            : $"--user-data-dir=\"{userData}\"";
+
         var dirs = new[] { root, roaming, local, userData };
         return new ProfileLaunchSpec(
             ExePath: antigravityExePath,
-            Arguments: $"--user-data-dir=\"{userData}\"",
+            Arguments: args,
             EnvironmentOverrides: env,
             DirectoriesToEnsure: dirs,
             ClearSshConnection: false);
@@ -47,5 +53,7 @@ public interface IProcessController
     Task CloseInstanceAsync(int rootProcessId, CancellationToken ct = default);
     Task CloseOrphanSidecarsForProfileAsync(AccountProfile profile, CancellationToken ct = default) => Task.CompletedTask;
     void LaunchProfile(AccountProfile profile, string antigravityExePath);
+    void LaunchProfile(AccountProfile profile, string antigravityExePath, string? skinWatcherExePath)
+        => LaunchProfile(profile, antigravityExePath);
     bool FocusInstance(int rootProcessId);
 }

@@ -163,6 +163,20 @@ public partial class MainWindow : Window
                     await RefreshDashboardAsync();
                     break;
 
+                case "toggleSkin":
+                    if (_engine.IsSkinAvailable)
+                    {
+                        bool nextSkinState = !_engine.IsSkinEnabled;
+                        _engine.SetSkinEnabled(nextSkinState);
+                        SetFooter(
+                            nextSkinState
+                                ? "AGY Claude Style skin enabled — newly launched windows will open with skin ✓"
+                                : "Skin disabled — newly launched windows will open in vanilla mode",
+                            nextSkinState ? "#32D74B" : "#94A3B8");
+                        await RefreshDashboardAsync();
+                    }
+                    break;
+
                 case "switchNext":
                     await ExecuteSwitchNextAsync();
                     break;
@@ -410,6 +424,8 @@ public partial class MainWindow : Window
                         activeNames,
                         isBusy = _isBusySwitching,
                         hideDefaultProfile = _engine.Config.HideDefaultProfile,
+                        skinAvailable = _engine.IsSkinAvailable,
+                        skinEnabled = _engine.IsSkinEnabled,
                         nextAccountName = nextName,
                         switchTitle = swTitle,
                         switchSubtitle = swSub,

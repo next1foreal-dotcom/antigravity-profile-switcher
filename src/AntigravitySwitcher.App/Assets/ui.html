@@ -607,6 +607,10 @@
         <span class="title-text">Antigravity Accounts</span>
       </div>
       <div class="title-actions">
+        <button id="btnSkinToggle" class="btn btn-subtle" style="display:none;" onclick="sendCmd('toggleSkin')" title="Toggle AGY Claude Style skin for launched Antigravity windows">
+          <span id="skinDot" class="dot" style="width:6px; height:6px;"></span>
+          <span id="skinLabel">Skin</span>
+        </button>
         <button class="btn btn-subtle" onclick="sendCmd('refresh')">Refresh</button>
         <button class="btn btn-subtle" onclick="sendCmd('hideToTray')" title="Minimize to System Tray">Tray</button>
         <button class="win-btn" onclick="sendCmd('minimize')" title="Minimize">
@@ -830,6 +834,16 @@
 
     document.getElementById("accountsHeading").textContent = `Accounts (${total})`;
     document.getElementById("btnRestoreDefault").style.display = s.hideDefaultProfile ? "inline" : "none";
+
+    const skinBtn = document.getElementById("btnSkinToggle");
+    if (s.skinAvailable) {
+      skinBtn.style.display = "inline-flex";
+      document.getElementById("skinDot").className = s.skinEnabled ? "dot live" : "dot";
+      document.getElementById("skinLabel").textContent = s.skinEnabled ? "Skin: On" : "Skin: Off";
+    } else {
+      skinBtn.style.display = "none";
+    }
+
     if (s.footerText) {
       document.getElementById("footerStatus").textContent = s.footerText;
     }
