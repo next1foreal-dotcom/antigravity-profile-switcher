@@ -240,6 +240,23 @@ public sealed class SwitcherEngine
         _discovery.Save(_configFilePath, Config);
     }
 
+    /// <summary>Stores the user's own estimate of an account's allowance; null or non-positive = tier default.</summary>
+    public void SetUsageLimits(string profileId, int? steps5hLimit, int? steps7dLimit)
+    {
+        var profile = Config.Profiles.FirstOrDefault(p =>
+            string.Equals(p.Id, profileId, StringComparison.OrdinalIgnoreCase))
+            ?? throw new ArgumentException($"Profile '{profileId}' not found.");
+
+        int? Clean(int? v) => v is > 0 ? Math.Min(v.Value, UsageLimits.MaxCustom) : null;
+        var l5 = Clean(steps5hLimit);
+        var l7 = Clean(steps7dLimit);
+        if (profile.Steps5hLimit == l5 && profile.Steps7dLimit == l7)
+            return;
+        profile.Steps5hLimit = l5;
+        profile.Steps7dLimit = l7;
+        _discovery.Save(_configFilePath, Config);
+    }
+
     public void RemoveProfile(string profileId, bool deleteDiskDirectory = false)
     {
         var profile = Config.Profiles.FirstOrDefault(p =>

@@ -21,7 +21,18 @@ public sealed record AccountState(
     long Tokens5h,
     long Tokens24h,
     double LoadPercent5h,
-    int ResetMinutes);
+    int ResetMinutes,
+    int Steps7d = 0,
+    long Tokens7d = 0,
+    int Limit5h = 0,
+    int Limit7d = 0,
+    int Pct5h = 0,
+    int Pct7d = 0,
+    string Level5h = "ok",
+    string Level7d = "ok",
+    string UsageStatus = "idle",
+    int? Limit5hOverride = null,
+    int? Limit7dOverride = null);
 
 /// <summary>
 /// The full "state" payload for ui.html. Carries no pre-formatted UI text: the footer is a
@@ -42,4 +53,8 @@ public sealed record DashboardState(
     int TotalTurns24h,
     StatusMessage? Status,
     UiPreferencesState Prefs,
-    IReadOnlyList<AccountState> Accounts);
+    IReadOnlyList<AccountState> Accounts,
+    UsageLimitDefaults? LimitDefaults = null);
+
+/// <summary>Tier defaults for the estimated limits, so the edit form can show "Default N" without its own copy.</summary>
+public sealed record UsageLimitDefaults(int Pro5h, int Pro7d, int Ultra5h, int Ultra7d);

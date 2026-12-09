@@ -9,6 +9,39 @@ public class DashboardStateTests
 {
     private static readonly JsonSerializerOptions CamelCase = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
+    [Fact]
+    public void Rows_CarryBothWindows_RoundedPercents_LevelsAndStatus()
+    {
+        var a = AccountProfile.CreateIsolated("a", "A", "", "#38BDF8", @"C:\Vault\A");
+        var b = AccountProfile.CreateIsolated("b", "B", "", "#38BDF8", @"C:\Vault\B");
+        b.Steps5hLimit = 50;
+        var metrics = new Dictionary<string, AccountUsageMetrics>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["a"] = new("a", "PRO", 3, 95, 1, 1, 1, 0, TimeSpan.FromMinutes(30), Steps7d: 300, Tokens7d: 9, Limit5h: 119, Limit7d: 720),
+            ["b"] = new("b", "PRO", 0, 0, 0, 0, 0, 0, null, Steps7d: 730, Tokens7d: 5, Limit5h: 50, Limit7d: 720),
+        };
+        var running = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase) { ["a"] = new() { 1 } };
+        var state = DashboardStateBuilder.Build(new DashboardInputs(
+            new[] { a, b }, running, new UsageSnapshot(metrics, 0, 0, 0, 0, 0), _ => true, _ => true, _ => null,
+            "", false, null, false, null, new UiPreferencesState("system", "system", "en")));
+
+        var ra = state.Accounts.Single(x => x.Id == "a");
+        Assert.Equal(80, ra.Pct5h);          // 95/119 = 79.8 -> 80
+        Assert.Equal("warn", ra.Level5h);
+        Assert.Equal(42, ra.Pct7d);          // 300/720 = 41.7 -> 42
+        Assert.Equal("ok", ra.Level7d);
+        Assert.Equal("near", ra.UsageStatus);
+        Assert.Equal(300, ra.Steps7d);
+        Assert.Null(ra.Limit5hOverride);
+
+        var rb = state.Accounts.Single(x => x.Id == "b");
+        Assert.Equal(101, rb.Pct7d);
+        Assert.Equal("crit", rb.Level7d);
+        Assert.Equal("limit", rb.UsageStatus);
+        Assert.Equal(50, rb.Limit5hOverride);
+        Assert.Equal(50, rb.Limit5h);
+    }
+
     private static DashboardState BuildSample(StatusMessage? status, bool acc2Running = true)
     {
         var primary = AccountProfile.CreateDefault();

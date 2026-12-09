@@ -13,7 +13,11 @@ public sealed record AccountUsageMetrics(
     long OutputTokens5h,
     long Tokens24h,
     double LoadPercent5h,
-    TimeSpan? ResetIn);
+    TimeSpan? ResetIn,
+    int Steps7d = 0,
+    long Tokens7d = 0,
+    int Limit5h = UsageLimits.ProSteps5h,
+    int Limit7d = UsageLimits.ProSteps5h * UsageLimits.WeeklyWindowsEstimate);
 
 public sealed record UsageSnapshot(
     IReadOnlyDictionary<string, AccountUsageMetrics> ByProfileId,
@@ -39,8 +43,6 @@ public sealed class ActiveSessionSpan
 public sealed class AccountUsageTracker
 {
     private const int ContextSoftBudget = 300_000;
-    private const int UltraSteps5hBudget = 350;
-    private const int ProSteps5hBudget = 120;
 
     private readonly string _ledgerFilePath;
     private readonly string _primaryUserHome;
@@ -54,6 +56,8 @@ public sealed class AccountUsageTracker
         public long Tokens5h;
         public long OutputTokens5h;
         public long Tokens24h;
+        public int Steps7d;
+        public long Tokens7d;
         public DateTime? Oldest5hEventUtc;
     }
 
@@ -156,6 +160,7 @@ public sealed class AccountUsageTracker
         var now = nowUtcOverride ?? DateTime.UtcNow;
         var cutoff5h = now.AddHours(-5);
         var cutoff24h = now.AddHours(-24);
+        var cutoff7d = now.AddDays(-7);
 
         var accumulators = profiles.ToDictionary(
             p => p.Id,
@@ -206,8 +211,8 @@ public sealed class AccountUsageTracker
                 }
                 catch { continue; }
 
-                // Only parse transcripts touched in the last 36 hours (plus track newest for active context)
-                if (fi.LastWriteTimeUtc < cutoff24h.AddHours(-12))
+                // Only parse transcripts touched inside the 7-day window (the ledger that attributes them keeps 8 days)
+                if (fi.LastWriteTimeUtc < cutoff7d)
                     continue;
 
                 var steps = ReadTranscriptCached(fi);
@@ -226,8 +231,9 @@ public sealed class AccountUsageTracker
 
                 foreach (var step in steps)
                 {
-                    if (step.TimestampUtc < cutoff24h)
+                    if (step.TimestampUtc < cutoff7d)
                         continue;
+                    bool in24h = step.TimestampUtc >= cutoff24h;
 
                     var ownerId = fixedOwner ?? AttributeTimestampToProfile(step.TimestampUtc, defaultId);
                     if (!accumulators.TryGetValue(ownerId, out var acc))
@@ -239,7 +245,8 @@ public sealed class AccountUsageTracker
                     long stepTotalTok = step.InputTokens + step.CacheReadTokens + step.OutputTokens;
                     if (step.IsUserTurn)
                     {
-                        totalTurns24h++;
+                        if (in24h)
+                            totalTurns24h++;
                         if (step.TimestampUtc >= cutoff5h)
                         {
                             acc.Turns5h++;
@@ -249,8 +256,13 @@ public sealed class AccountUsageTracker
                     }
                     else
                     {
-                        acc.Tokens24h += stepTotalTok;
-                        totalTokens24h += stepTotalTok;
+                        acc.Steps7d++;
+                        acc.Tokens7d += stepTotalTok;
+                        if (in24h)
+                        {
+                            acc.Tokens24h += stepTotalTok;
+                            totalTokens24h += stepTotalTok;
+                        }
                         if (step.TimestampUtc >= cutoff5h)
                         {
                             acc.Steps5h++;
@@ -269,9 +281,7 @@ public sealed class AccountUsageTracker
         {
             var acc = accumulators[p.Id];
             var tier = ResolveTierBadge(p);
-            int stepBudget = string.Equals(tier, "ULTRA", StringComparison.OrdinalIgnoreCase)
-                ? UltraSteps5hBudget
-                : ProSteps5hBudget;
+            var (limit5h, limit7d) = UsageLimits.Resolve(tier, p.Steps5hLimit, p.Steps7dLimit);
 
             TimeSpan? resetIn = null;
             if (acc.Oldest5hEventUtc.HasValue)
@@ -281,7 +291,7 @@ public sealed class AccountUsageTracker
                     resetIn = windowEnd - now;
             }
 
-            double loadPct = Math.Min(99.0, Math.Round((acc.Steps5h / (double)stepBudget) * 100.0, 1));
+            double loadPct = Math.Round((acc.Steps5h / (double)limit5h) * 100.0, 1);
 
             metricsMap[p.Id] = new AccountUsageMetrics(
                 ProfileId: p.Id,
@@ -292,7 +302,11 @@ public sealed class AccountUsageTracker
                 OutputTokens5h: acc.OutputTokens5h,
                 Tokens24h: acc.Tokens24h,
                 LoadPercent5h: loadPct,
-                ResetIn: resetIn);
+                ResetIn: resetIn,
+                Steps7d: acc.Steps7d,
+                Tokens7d: acc.Tokens7d,
+                Limit5h: limit5h,
+                Limit7d: limit7d);
         }
 
         double ctxPct = Math.Round((activeContextTokens / (double)ContextSoftBudget) * 100.0, 1);

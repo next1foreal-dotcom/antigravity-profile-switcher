@@ -129,4 +129,51 @@ public class AccountUsageTrackerTests : IDisposable
         Assert.DoesNotContain("CooldownUntilUtc", rewritten);
         Assert.Contains("TierOverrides", rewritten);
     }
+
+    [Fact]
+    public void ComputeUsage_CountsTheLastSevenDays_AndAppliesTierOrCustomLimits()
+    {
+        var now = new DateTime(2026, 11, 17, 21, 0, 0, DateTimeKind.Utc);
+        var profiles = new List<AccountProfile>
+        {
+            new() { Id = "default", DisplayName = "Main ultra", IsDefaultProfile = true },
+            new() { Id = "custom", DisplayName = "Custom pro", IsDefaultProfile = false, RootPath = Path.Combine(_tempRoot, "Custom"), Steps5hLimit = 4, Steps7dLimit = 10 },
+        };
+        var tracker = new AccountUsageTracker(_ledgerPath, _fakeHome);
+        // custom was active 3 days ago; default owns everything else
+        tracker.RecordActiveHeartbeat(new[] { "custom" }, now.AddDays(-3).AddMinutes(-20));
+        tracker.RecordActiveHeartbeat(new[] { "custom" }, now.AddDays(-3).AddMinutes(10));
+
+        string Step(DateTime t, int inTok) =>
+            $"{{\"type\":\"PLANNER_RESPONSE\",\"created_at\":\"{t:yyyy-MM-ddTHH:mm:ssZ}\",\"input_tokens\":{inTok},\"cache_read_tokens\":0,\"output_tokens\":0}}";
+        var logDir = Path.Combine(_fakeHome, ".gemini", "antigravity", "brain", "conv-7", ".system_generated", "logs");
+        Directory.CreateDirectory(logDir);
+        File.WriteAllLines(Path.Combine(logDir, "transcript.jsonl"), new[]
+        {
+            Step(now.AddDays(-8), 1),            // outside 7d
+            Step(now.AddDays(-6), 10),           // default, 7d only
+            Step(now.AddDays(-3), 100),          // custom, 7d only
+            Step(now.AddDays(-3).AddMinutes(5), 100),
+            Step(now.AddHours(-30), 1000),       // default, 7d only (older than 24h)
+            Step(now.AddHours(-2), 10000),       // default, 5h + 24h + 7d
+        });
+
+        var snap = tracker.ComputeSnapshot(profiles, now);
+        var def = snap.ByProfileId["default"];
+        var cus = snap.ByProfileId["custom"];
+
+        Assert.Equal(1, def.Steps5h);
+        Assert.Equal(3, def.Steps7d);
+        Assert.Equal(11010, def.Tokens7d);
+        Assert.Equal(10000, def.Tokens24h);
+        Assert.Equal(350, def.Limit5h);
+        Assert.Equal(5600, def.Limit7d);
+
+        Assert.Equal(0, cus.Steps5h);
+        Assert.Equal(2, cus.Steps7d);
+        Assert.Equal(200, cus.Tokens7d);
+        Assert.Equal(4, cus.Limit5h);
+        Assert.Equal(10, cus.Limit7d);
+        Assert.Equal(10000, snap.TotalTokens24h);
+    }
 }

@@ -11,6 +11,12 @@ public sealed class AccountProfile
     public bool IsDefaultProfile { get; set; }
     public string RootPath { get; set; } = string.Empty;
 
+    /// <summary>User-set estimate of this account's 5-hour model-call allowance; null = tier default (see UsageLimits).</summary>
+    public int? Steps5hLimit { get; set; }
+
+    /// <summary>User-set estimate of this account's 7-day model-call allowance; null = tier default (see UsageLimits).</summary>
+    public int? Steps7dLimit { get; set; }
+
     [JsonIgnore]
     public string UserDataDir => IsDefaultProfile || string.IsNullOrWhiteSpace(RootPath)
         ? string.Empty

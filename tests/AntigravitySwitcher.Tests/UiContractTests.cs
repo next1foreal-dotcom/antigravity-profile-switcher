@@ -49,7 +49,7 @@ public class UiContractTests
         {
             "uiReady", "dragWindow", "minimize", "hideToTray", "close", "refresh", "switchProfile",
             "stopProfile", "saveAccount", "reloginProfile", "deleteProfile", "restoreDefault",
-            "openVaultFolder", "setPreferences", "toggleMaximize",
+            "openVaultFolder", "setPreferences", "toggleMaximize", "reportLayout",
         };
         Assert.Equal(expected.OrderBy(x => x), host.OrderBy(x => x));
     }
@@ -102,6 +102,64 @@ public class UiContractTests
         var host = File.ReadAllText(MainWindowPath);
         // uiReady and setPreferences (incl. matchMedia-triggered ones) both resolve through the same rule.
         Assert.True(Regex.Matches(host, @"UiLocalization\.ResolveHostDark\(").Count >= 2);
+    }
+
+    [Fact]
+    public void FormControlsAreThemed_NoNativeSelectOrSystemCheckbox()
+    {
+        var html = File.ReadAllText(UiHtmlPath);
+
+        // Plan picker is a themed listbox, not a native <select> (whose popup is drawn by Windows).
+        Assert.DoesNotContain("<select", html);
+        Assert.Contains("role=\"listbox\"", html);
+        Assert.Contains("role=\"option\"", html);
+        Assert.Contains("aria-haspopup=\"listbox\"", html);
+        Assert.Contains("aria-expanded", html);
+
+        // Checkboxes draw their own box from tokens.
+        Assert.Matches(@"\.f-check input\{[^}]*appearance:none", html);
+    }
+
+    [Fact]
+    public void HostScalesThePageWithTheWindow()
+    {
+        var host = File.ReadAllText(MainWindowPath);
+        Assert.Contains("UiScale.For(", host);
+        Assert.Contains("_contentHeight", host);
+        Assert.Contains("ZoomFactor", host);
+    }
+
+    [Fact]
+    public void UsageComesFromLocalLogsOnly_NoQuotaApiNoNetworkNoTokenReads()
+    {
+        var src = Path.Combine(RepoRoot, "src");
+        var files = Directory.EnumerateFiles(src, "*.*", SearchOption.AllDirectories)
+            .Where(f => (f.EndsWith(".cs") || f.EndsWith(".html") || f.EndsWith(".xaml"))
+                        && !f.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar)
+                        && !f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar))
+            .ToList();
+        Assert.True(files.Count > 20, "scanned too few source files: " + files.Count);
+        string[] banned = { "retrieveUserQuotaSummary", "cloudcode-pa", "googleapis.com", "HttpClient", "WebClient", "HttpWebRequest", "fetch(", "XMLHttpRequest", "WebSocket" };
+        foreach (var f in files)
+        {
+            var text = File.ReadAllText(f);
+            foreach (var b in banned)
+                Assert.False(text.Contains(b, StringComparison.Ordinal), $"{Path.GetFileName(f)} contains '{b}'");
+            // The OAuth marker may be checked for existence or deleted on relogin, never opened or read.
+            Assert.DoesNotMatch(@"(ReadAll\w*|OpenRead|OpenText|new\s+FileStream|new\s+StreamReader)\([^;]*(GetOAuthMarkerPath|tokenPath|oauth)", text);
+        }
+    }
+
+    [Fact]
+    public void UsageIsLabelledAsAnEstimate_InBothLanguages()
+    {
+        var html = File.ReadAllText(UiHtmlPath);
+        Assert.Contains("estimateTip", html);
+        Assert.Contains("非 Google 官方额度", html);
+        Assert.Contains("not Google's official quota", html);
+        Assert.Contains("win7d", html);
+        var readme = File.ReadAllText(Path.Combine(RepoRoot, "README.md"));
+        Assert.Contains("local logs", readme);
     }
 
     [Fact]

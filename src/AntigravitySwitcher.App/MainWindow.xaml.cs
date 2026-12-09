@@ -23,6 +23,8 @@ public partial class MainWindow : Window
     private TrayIconService? _trayService;
     private string _logoDataUri = string.Empty;
     private bool _isWebViewReady;
+    // Height (CSS px at zoom 1) the page needs to show every row; reported by the page, used by ApplyUiScale.
+    private double _contentHeight = UiScale.BaseHeight;
     private bool _isBusySwitching;
     private bool _isPolling;
 
@@ -67,6 +69,7 @@ public partial class MainWindow : Window
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
         StateChanged += OnWindowStateChanged;
+        WebView.SizeChanged += (_, _) => ApplyUiScale();
         ApplyResizeInset();
 
         _pollTimer = new DispatcherTimer
@@ -97,6 +100,15 @@ public partial class MainWindow : Window
     {
         ApplyResizeInset();
         PostWindowState();
+    }
+
+    // Large windows zoom the page as a whole (see UiScale) rather than spreading a small layout across the
+    // screen. Programmatic ZoomFactor still works with IsZoomControlEnabled=false (that only blocks Ctrl+wheel).
+    // Quantized to 0.01 so a live drag-resize does not re-layout the page on every pixel.
+    private void ApplyUiScale()
+    {
+        var zoom = Math.Round(UiScale.For(WebView.ActualWidth, WebView.ActualHeight, _contentHeight), 2);
+        if (Math.Abs(WebView.ZoomFactor - zoom) >= 0.005) WebView.ZoomFactor = zoom;
     }
 
     // The WebView2 child HWND swallows mouse input, so the WindowChrome resize band is only reachable
@@ -215,6 +227,7 @@ public partial class MainWindow : Window
                     ApplyHostTheme(UiLocalization.ResolveHostDark(ReadResolvedTheme(root), _engine.Config.Theme, IsWindowsAppsLightTheme()));
                     _isWebViewReady = true;
                     PostWindowState();
+                    ApplyUiScale();
                     await RefreshDashboardAsync();
                     _pollTimer.Start();
                     break;
@@ -230,6 +243,15 @@ public partial class MainWindow : Window
 
                 case "toggleMaximize":
                     ToggleMaximize();
+                    break;
+
+                case "reportLayout":
+                    if (root.TryGetProperty("height", out var lh) && lh.TryGetDouble(out var need)
+                        && double.IsFinite(need) && need is >= 200 and <= 6000)
+                    {
+                        _contentHeight = need;
+                        ApplyUiScale();
+                    }
                     break;
 
                 case "hideToTray":
@@ -353,6 +375,9 @@ public partial class MainWindow : Window
         string subtitle = root.TryGetProperty("subtitle", out var sb) ? (sb.GetString()?.Trim() ?? string.Empty) : string.Empty;
         string tierOverride = root.TryGetProperty("tierOverride", out var tr) ? (tr.GetString()?.Trim() ?? string.Empty) : string.Empty;
         bool shareChats = !root.TryGetProperty("shareChats", out var sc) || sc.GetBoolean();
+        // Estimated allowances typed by the user; blank or invalid = tier default (never fetched from Google).
+        int? limit5h = UsageLimits.ParseCustom(root.TryGetProperty("limit5h", out var l5) ? l5.ToString() : null);
+        int? limit7d = UsageLimits.ParseCustom(root.TryGetProperty("limit7d", out var l7) ? l7.ToString() : null);
         // The page no longer picks an accent (avatar colour is derived from the account id);
         // keep whatever the host already stores, and a neutral default for new slots.
         string? accentHex = root.TryGetProperty("accentHex", out var ac) && ac.ValueKind == JsonValueKind.String
@@ -364,6 +389,7 @@ public partial class MainWindow : Window
         {
             var created = await Task.Run(() => _engine.AddProfile(name, subtitle, accentHex ?? "#6366F1", shareChats));
             _engine.UsageTracker.SetTierOverride(created.Id, tierOverride);
+            _engine.SetUsageLimits(created.Id, limit5h, limit7d);
             if (openAndSignIn)
             {
                 await Task.Run(async () => await _engine.SwitchToProfileAsync(created.Id));
@@ -379,6 +405,7 @@ public partial class MainWindow : Window
             var existing = _engine.Config.Profiles.First(p => p.Id == editingId);
             _engine.UpdateProfile(editingId, name, subtitle, accentHex ?? existing.AccentHex);
             _engine.UsageTracker.SetTierOverride(editingId, tierOverride);
+            _engine.SetUsageLimits(editingId, limit5h, limit7d);
             if (!existing.IsDefaultProfile && _engine.IsSharedChatsEnabled(existing) != shareChats)
             {
                 _status = StatusMessage.UpdatingShare(name);

@@ -157,6 +157,28 @@ public class SwitcherEngineTests : IDisposable
     }
 
     [Fact]
+    public void SetUsageLimits_PersistsCustomEstimates_AndNullClearsThem()
+    {
+        var profilesDir = Path.Combine(_tempRoot, "Profiles");
+        Directory.CreateDirectory(Path.Combine(profilesDir, "Slot"));
+        var configPath = Path.Combine(_tempRoot, "config.json");
+        var engine = new SwitcherEngine(configPath, profilesDir, @"C:\Fake\Antigravity.exe", new FakeProcessController());
+        var slot = engine.Config.Profiles.First(p => p.DisplayName == "Slot");
+
+        engine.SetUsageLimits(slot.Id, 200, 900);
+        var reloaded = new SwitcherEngine(configPath, profilesDir, @"C:\Fake\Antigravity.exe", new FakeProcessController())
+            .Config.Profiles.First(p => p.Id == slot.Id);
+        Assert.Equal(200, reloaded.Steps5hLimit);
+        Assert.Equal(900, reloaded.Steps7dLimit);
+
+        engine.SetUsageLimits(slot.Id, null, 0);
+        var cleared = new SwitcherEngine(configPath, profilesDir, @"C:\Fake\Antigravity.exe", new FakeProcessController())
+            .Config.Profiles.First(p => p.Id == slot.Id);
+        Assert.Null(cleared.Steps5hLimit);
+        Assert.Null(cleared.Steps7dLimit);
+    }
+
+    [Fact]
     public void RemoveProfile_WithoutDiskDelete_StaysHiddenAcrossReload()
     {
         var profilesDir = Path.Combine(_tempRoot, "Profiles");

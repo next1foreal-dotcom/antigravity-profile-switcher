@@ -135,14 +135,32 @@ button:disabled{opacity:.4;cursor:default;transform:none!important;filter:none!i
 .f-label{display:block;font-size:11.5px;font-weight:500;color:var(--ink-2);margin:12px 0 6px}
 .f-input{width:100%;height:38px;padding:0 12px;border-radius:12px;border:0;background:var(--fill);color:var(--ink);font:inherit;font-size:13.5px;
   user-select:text;-webkit-user-select:text;appearance:none;-webkit-appearance:none}
-select.f-input{background-image:linear-gradient(45deg,transparent 50%,var(--ink-2) 50%),linear-gradient(135deg,var(--ink-2) 50%,transparent 50%);
-  background-position:calc(100% - 16px) 17px,calc(100% - 11px) 17px;background-size:5px 5px;background-repeat:no-repeat;padding-right:28px}
-select.f-input option{background:var(--shell);color:var(--ink)}
-.f-input:focus{outline:2px solid var(--focus);outline-offset:0}
+/* focus: a soft ring from the focus token instead of a hard system-blue frame */
+.f-input:focus{outline:none;box-shadow:0 0 0 1.5px color-mix(in srgb,var(--focus) 70%,transparent)}
+/* themed plan picker (button + listbox); the popup is drawn by the page, not by Windows */
+.dd-btn{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;cursor:pointer}
+.dd-btn:focus{box-shadow:none} .dd-btn:focus-visible{box-shadow:0 0 0 1.5px color-mix(in srgb,var(--focus) 70%,transparent)}
+.dd-btn:hover{background:var(--fill-hover)}
+.dd-val{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dd-chev{display:inline-grid;color:var(--ink-2);transition:transform .12s ease-out} .dd-chev svg{width:10px;height:10px}
+.dd-btn[aria-expanded="true"] .dd-chev{transform:rotate(180deg)}
+.dd-list{position:fixed;z-index:80;min-width:120px;padding:5px;border-radius:14px;background:var(--glass-strong);
+  backdrop-filter:saturate(180%) blur(24px);-webkit-backdrop-filter:saturate(180%) blur(24px);box-shadow:var(--shadow-pop);
+  opacity:0;transform:translateY(-3px) scale(.98);pointer-events:none;visibility:hidden;outline:none;
+  transition:opacity .1s ease-out,transform .1s ease-out,visibility 0s linear .1s}
+.dd-list.open{opacity:1;transform:none;pointer-events:auto;visibility:visible;transition:opacity .1s ease-out,transform .1s ease-out}
+.dd-opt{display:flex;align-items:center;justify-content:space-between;gap:12px;height:34px;padding:0 10px;border-radius:9px;font-size:13.5px;color:var(--ink);cursor:pointer}
+.dd-opt.active,.dd-opt:hover{background:var(--fill)}
+.dd-opt[aria-selected="true"]::after{content:"";width:8px;height:4px;border:solid var(--ink);border-width:0 0 1.6px 1.6px;transform:translateY(-2px) rotate(-45deg)}
 .f-input::placeholder{color:var(--ink-3)}
 .f-grid{display:grid;grid-template-columns:1.4fr 1fr;gap:10px}
 .f-check{display:flex;align-items:center;gap:10px;margin-top:16px;font-size:13px;color:var(--ink);cursor:pointer}
-.f-check input{width:16px;height:16px;accent-color:var(--check);flex:none}
+.f-check input{appearance:none;-webkit-appearance:none;margin:0;width:18px;height:18px;border-radius:6px;flex:none;display:grid;place-items:center;cursor:pointer;
+  background:var(--fill);box-shadow:inset 0 0 0 1px var(--track);transition:background-color .1s ease-out}
+.f-check input:hover{background:var(--fill-hover)}
+.f-check input:checked{background:var(--primary-bg);box-shadow:none}
+.f-check input:checked::after{content:"";width:8px;height:4px;border:solid var(--primary-ink);border-width:0 0 1.8px 1.8px;transform:translateY(-1px) rotate(-45deg)}
+.f-check input:focus-visible{outline:none;box-shadow:0 0 0 1.5px color-mix(in srgb,var(--focus) 70%,transparent)}
 .f-err{display:none;margin-top:12px;font-size:12.5px;color:var(--danger)}
 .sheet-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:22px}
 .sheet-foot-r{display:flex;gap:8px}
@@ -177,6 +195,12 @@ select.f-input option{background:var(--shell);color:var(--ink)}
 .masthead{font-family:var(--font-display);font-weight:380;font-size:clamp(34px,7vw,48px);line-height:1.14;letter-spacing:-.025em;padding-bottom:2px;
   font-variation-settings:"opsz" 144;margin-top:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .masthead.dim{color:var(--ink-2)}
+/* Chinese masthead: Fraunces still sets Latin names; CJK falls to a serif (Noto Serif SC / Source Han Serif)
+   when the system has one, else YaHei Light. Light weight, brighter ink and tighter tracking match the
+   English Fraunces masthead instead of a heavy grey sans. No CJK font is bundled. */
+:root[lang="zh-CN"] .masthead{font-family:"Fraunces","Noto Serif SC","Source Han Serif SC","Source Han Serif CN","Noto Serif CJK SC","Microsoft YaHei UI",serif;
+  font-weight:300;letter-spacing:-.035em}
+:root[lang="zh-CN"] .masthead.dim{color:var(--ink-strong2)}
 .hero-meta{margin-top:6px;font-size:13px;color:var(--ink-strong2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:1.3em}
 .hero-meta .tier-inline{color:var(--info-text);font-weight:550}
 .stats{display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:28px;margin-top:22px}
@@ -189,7 +213,8 @@ select.f-input option{background:var(--shell);color:var(--ink)}
 .s-bar i.warn{background:var(--k-sys)} .s-bar i.crit{background:var(--k-err)}
 .s-note{font-size:12px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stat:not(:first-child) .s-val{margin-bottom:17px}
-.stat.idle .s-val{color:var(--ink-3)}
+.stat.idle .s-val .quiet{font-family:var(--font-body);font-size:13.5px;font-weight:450;letter-spacing:0;color:var(--ink-3)}
+.stat.idle .s-bar{visibility:hidden}
 
 /* list panel */
 .panel{flex:1;min-height:0;width:calc(100% - 28px);max-width:calc(var(--content-max) - 28px);margin:0 auto;border-radius:26px;background:var(--card);box-shadow:var(--shadow-panel);display:flex;flex-direction:column}
@@ -199,28 +224,43 @@ select.f-input option{background:var(--shell);color:var(--ink)}
 .add{height:30px;padding:0 12px;font-size:12.5px}
 .add svg{width:13px;height:13px}
 .rows{flex:1;min-height:0;overflow:auto;padding:2px 8px 10px}
-.row{display:flex;align-items:center;gap:12px;padding:12px 10px 12px 14px;border-radius:18px;transition:background-color .1s ease-out}
+.row{display:flex;align-items:center;gap:12px;padding:10px 10px 10px 14px;border-radius:18px;transition:background-color .1s ease-out}
 .row:hover{background:var(--row-hover)}
 .av{width:36px;height:36px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:12px;font-weight:600;letter-spacing:.02em;position:relative;
   /* --av is set per row; the mixes must resolve here, not on :root */
   background:color-mix(in srgb,var(--av) var(--av-mix),var(--card));color:color-mix(in srgb,var(--av) var(--av-ink-mix),var(--av-ink-base))}
 .av .run{position:absolute;right:-1px;bottom:-1px;width:10px;height:10px;border-radius:50%;background:var(--k-mem);box-shadow:0 0 0 2.5px var(--card)}
 .r-body{flex:1;min-width:0}
-.r-title{display:flex;align-items:baseline;gap:8px;min-width:0}
+.r-title{display:flex;align-items:baseline;gap:8px;min-width:0;overflow:hidden}
 .r-name{font-size:14.5px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 0 auto;max-width:72%}
 .tier{font-size:10px;font-weight:550;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-2);flex:none}
 .tier.ultra{color:var(--info-text)}
 .r-meta{font-size:12px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.r-sub{margin-top:3px;font-size:12px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.r-meter{width:100px;flex:none}
-.m-top{display:flex;justify-content:space-between;align-items:baseline;gap:6px;font-size:11.5px;color:var(--ink-2);white-space:nowrap}
-.m-top span{overflow:hidden;text-overflow:ellipsis}
-.m-top b{font-family:var(--font-display);font-size:15px;font-weight:450;color:var(--ink)}
-.m-bar{height:3px;border-radius:3px;background:var(--track);margin-top:5px;overflow:hidden}
-.m-bar i{display:block;height:100%;border-radius:3px;background:var(--meter)}
-.r-meter.warn .m-bar i{background:var(--k-sys)} .r-meter.warn b{font-weight:600}
-.r-meter.crit .m-bar i{background:var(--k-err)} .r-meter.crit b{color:var(--danger)}
-.r-meter.idle .m-top{justify-content:flex-start;color:var(--ink-3)} .r-meter.idle .m-bar{visibility:hidden}
+.r-sub{margin-top:4px;display:flex;align-items:center;gap:8px;min-width:0;font-size:12px;color:var(--ink-2);white-space:nowrap}
+.r-sub-t{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* usage column: two labelled estimate bars (5 h, 7 days); idle rows draw the same empty tracks so columns line up */
+.r-usage{width:200px;flex:none;display:flex;flex-direction:column;gap:5px}
+.u-line{min-width:0}
+.u-top{display:flex;align-items:baseline;gap:6px;font-size:11px;line-height:13px;color:var(--ink-2);white-space:nowrap}
+.u-top .u-lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.u-top b{font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink)}
+.u-top .u-rst{color:var(--ink-2);font-variant-numeric:tabular-nums}
+.u-line.zero .u-top b{color:var(--ink-3);font-weight:500}
+.u-bar{height:4px;border-radius:4px;background:var(--track);margin-top:3px;overflow:hidden}
+.u-bar i{display:block;height:100%;border-radius:4px;background:var(--k-mem);transition:width .12s ease-out}
+.u-line.warn .u-bar i{background:var(--k-sys)}
+.u-line.crit .u-bar i{background:var(--k-err)} .u-line.crit .u-top b{color:var(--danger)}
+/* status pill: running / idle / near the estimate / at the estimate */
+.st{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:500;padding:2px 8px;border-radius:980px;flex:none;white-space:nowrap;
+  --st:var(--ink-3);background:color-mix(in srgb,var(--st) 14%,transparent);color:var(--ink-2)}
+.st i{width:6px;height:6px;border-radius:50%;background:var(--st)}
+.st-running{--st:var(--k-mem);color:var(--ink)} .st-near{--st:var(--k-sys);color:var(--ink)} .st-limit{--st:var(--k-err);color:var(--danger)}
+.st-idle{background:var(--fill)}
+.est{display:inline-flex;align-items:center;gap:5px;margin-left:10px;font-family:var(--font-body);font-size:11px;font-weight:500;letter-spacing:0;color:var(--ink-3);cursor:help;vertical-align:middle}
+.est svg{width:12px;height:12px}
+.f-hint{margin-top:8px;font-size:12px;line-height:1.45;color:var(--ink-3)}
+/* idle rows keep the same meter (empty track) so every row lines up; "Idle" sits where the % would */
+
 .r-act{min-width:84px;flex:none;display:flex;justify-content:flex-end}
 .r-act .b-soft,.r-act .b-primary{height:30px;padding:0 14px;font-size:12.5px}
 .r-act .busy{padding:0 11px;gap:5px;opacity:1}
@@ -236,7 +276,9 @@ select.f-input option{background:var(--shell);color:var(--ink)}
 .empty svg{width:13px;height:13px}
 
 /* footer */
-.ft{flex:none;height:44px;width:100%;max-width:var(--content-max);margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 20px 0 28px;font-size:12px;color:var(--ink-2)}
+/* The footer paints the page colour over the card's drop shadow; without it the shadow left a darker band
+   under the card ((8,8,8) on a (10,10,10) page in dark). */
+.ft{flex:none;position:relative;background:var(--bg);height:44px;width:100%;max-width:var(--content-max);margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 20px 0 28px;font-size:12px;color:var(--ink-2)}
 .status{display:flex;align-items:center;gap:8px;min-width:0}
 .status span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .status .mark{width:6px;height:6px;border-radius:50%;flex:none;background:var(--tone)}
@@ -248,11 +290,10 @@ select.f-input option{background:var(--shell);color:var(--ink)}
 .ft-r{display:flex;gap:4px;flex:none}
 .link{display:inline-flex;align-items:center;height:28px;padding:0 9px;border-radius:9px;color:var(--ink-2);font-size:12px} .link:hover{background:var(--fill);color:var(--ink)}
 @media (max-height:600px){.hero{padding-top:6px;padding-bottom:14px}.masthead{font-size:30px;margin-top:6px}.stats{margin-top:12px}.s-val{font-size:24px}.lp-head{padding-top:10px}.row{padding-top:9px;padding-bottom:9px}}
-@media (max-width:600px){.stats{gap:18px}.r-meter{width:88px}.hero{padding-left:24px;padding-right:24px}}
+@media (max-width:600px){.stats{gap:18px}.r-usage{width:140px}.hero{padding-left:24px;padding-right:24px}}
 /* Tall windows (maximized): the card hugs its rows instead of stretching into an empty slab, the status footer
    stays right under it, and the whole column sits centred below the title bar instead of hanging from the top. */
 @media (min-height:900px){.panel{flex:0 1 auto}.hero{margin-top:auto}.ft{margin-bottom:auto}}
-@media (min-width:1100px) and (min-height:760px){.hero{padding-top:28px;padding-bottom:32px}.masthead{font-size:58px}.s-val{font-size:34px}.stats{gap:40px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation-duration:0s!important}}
 </style>
 </head>
@@ -298,7 +339,7 @@ select.f-input option{background:var(--shell);color:var(--ink)}
 
   <main class="panel">
     <div class="lp-head" id="lpHead">
-      <h2><span data-i18n="accounts"></span><span id="count" class="count"></span></h2>
+      <h2><span data-i18n="accounts"></span><span id="count" class="count"></span><span class="est" tabindex="0" data-i18n-title="estimateTip"><span data-icon="info" style="display:inline-grid" aria-hidden="true"></span><span data-i18n="estimate"></span></span></h2>
       <button class="b-ghost add" onclick="openAddSheet()"><span data-icon="plus" style="display:inline-grid"></span><span data-i18n="add"></span></button>
     </div>
     <div class="rows" id="list"></div>
@@ -325,8 +366,22 @@ select.f-input option{background:var(--shell);color:var(--ink)}
       <div><label class="f-label" for="inpSub" data-i18n="fSub"></label>
         <input id="inpSub" class="f-input" type="text" data-i18n-ph="fSubPh" maxlength="80" /></div>
       <div><label class="f-label" for="inpTier" data-i18n="fPlan"></label>
-        <select id="inpTier" class="f-input"><option value="" data-i18n="planAuto"></option><option value="ULTRA" data-i18n="ultra"></option><option value="PRO" data-i18n="pro"></option></select></div>
+        <div class="dd" id="ddTier">
+          <button type="button" id="inpTier" class="f-input dd-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="ddTierList"><span class="dd-val"></span><span class="dd-chev" data-icon="chev" aria-hidden="true"></span></button>
+          <div class="dd-list" id="ddTierList" role="listbox" tabindex="-1">
+            <div class="dd-opt" role="option" id="ddOptAuto" data-value="" data-i18n="planAuto"></div>
+            <div class="dd-opt" role="option" id="ddOptUltra" data-value="ULTRA" data-i18n="ultra"></div>
+            <div class="dd-opt" role="option" id="ddOptPro" data-value="PRO" data-i18n="pro"></div>
+          </div>
+        </div></div>
     </div>
+    <div class="f-grid">
+      <div><label class="f-label" for="inpLim5h" data-i18n="fLim5h"></label>
+        <input id="inpLim5h" class="f-input" type="text" inputmode="numeric" maxlength="6" autocomplete="off" /></div>
+      <div><label class="f-label" for="inpLim7d" data-i18n="fLim7d"></label>
+        <input id="inpLim7d" class="f-input" type="text" inputmode="numeric" maxlength="6" autocomplete="off" /></div>
+    </div>
+    <div class="f-hint" data-i18n="fLimHint"></div>
     <label id="shareWrap" class="f-check"><input id="chkShare" type="checkbox" checked /><span data-i18n="fShare"></span></label>
     <div id="sheetErr" class="f-err" role="alert"></div>
     <div class="sheet-foot">
@@ -376,6 +431,11 @@ const I18N = {
     sheetDesc: "Opens a new Antigravity window so you can sign in with Google in your browser. Chats and skills stay shared across accounts.",
     fName: "Name", fNamePh: "e.g. Work Ultra", fSub: "Note or email (optional)", fSubPh: "user@gmail.com",
     fPlan: "Plan", planAuto: "Auto", fShare: "Share chat history, projects, and skills",
+    fLim5h: "5-hour limit", fLim7d: "7-day limit", fLimPh: "Default {n}",
+    fLimHint: "Model calls, estimated. Leave blank to use the plan default.", errLimit: "Limits must be whole numbers above 0.",
+    estimate: "Estimated", estimateTip: "Usage and limits are estimated from Antigravity's logs on this PC; not Google's official quota.",
+    win5h: "5 hours", win7d: "7 days", winTip: "{s} of ~{l} model calls in {w} (estimate)",
+    stRunning: "Running", stIdle: "Idle", stNear: "Near limit", stLimit: "At est. limit",
     cancel: "Cancel", save: "Save", openSignIn: "Open & sign in", errName: "Enter an account name.",
     delTitle: "Remove {n}?", hideTitle: "Hide {n}?",
     delDesc: "Shared chats in your primary profile will not be touched. Leave the box unchecked to keep the local folder and only remove it from this list.",
@@ -417,6 +477,11 @@ const I18N = {
     sheetDesc: "会打开一个新的 Antigravity 窗口，在浏览器里用 Google 登录。聊天记录和技能在各账号间共享。",
     fName: "名称", fNamePh: "例如：工作 Ultra", fSub: "备注或邮箱（可选）", fSubPh: "user@gmail.com",
     fPlan: "套餐", planAuto: "自动", fShare: "共享聊天记录、项目和技能",
+    fLim5h: "5 小时上限", fLim7d: "7 天上限", fLimPh: "默认 {n}",
+    fLimHint: "按模型调用次数估算。留空则用套餐默认值。", errLimit: "上限须为大于 0 的整数。",
+    estimate: "估算", estimateTip: "用量和上限基于本机 Antigravity 日志估算，非 Google 官方额度。",
+    win5h: "5 小时", win7d: "近 7 天", winTip: "{w}内 {s} / 约 {l} 次调用（估算）",
+    stRunning: "运行中", stIdle: "空闲", stNear: "接近上限", stLimit: "已达估算上限",
     cancel: "取消", save: "保存", openSignIn: "打开并登录", errName: "请输入账号名称。",
     delTitle: "移除 {n}？", hideTitle: "隐藏 {n}？",
     delDesc: "主账号里的共享聊天不受影响。不勾选则保留本地文件夹，只从列表中移除。",
@@ -443,6 +508,8 @@ const ICON = {
   tray: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v7M5 6.7 8 9.7l3-3"/><path d="M2.8 10.5v1.6c0 .8.6 1.4 1.4 1.4h7.6c.8 0 1.4-.6 1.4-1.4v-1.6"/></svg>',
   min: '<svg viewBox="0 0 10 10"><rect x="0" y="4.4" width="10" height="1.3" rx=".65" fill="currentColor"/></svg>',
   close: '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg>',
+  info: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"><circle cx="6" cy="6" r="4.9"/><path d="M6 5.4v3M6 3.6v.05"/></svg>',
+  chev: '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3.8l3 3 3-3"/></svg>',
   max: '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.15"><rect x="1.1" y="1.1" width="7.8" height="7.8" rx="1.3"/></svg>',
   restore: '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linejoin="round"><rect x="1.1" y="3.1" width="5.8" height="5.8" rx="1.1"/><path d="M3.1 3.1V2.4c0-.7.6-1.3 1.3-1.3h3.2c.7 0 1.3.6 1.3 1.3v3.2c0 .7-.6 1.3-1.3 1.3h-.7"/></svg>',
   sun: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.6v1.3M8 13.1v1.3M1.6 8h1.3M13.1 8h1.3M3.5 3.5l.9.9M11.6 11.6l.9.9M3.5 12.5l.9-.9M11.6 4.4l.9-.9"/></svg>',
@@ -491,6 +558,7 @@ function applyPrefs() {
   tb.innerHTML = ICON[prefs.theme === "light" ? "sun" : prefs.theme === "dark" ? "moon" : "system"];
   tb.title = t("theme") + ": " + t(themeKey);
   tb.setAttribute("aria-label", tb.title);
+  if (typeof ddSyncLabel === "function" && document.getElementById("inpTier")) { ddSyncLabel(); syncLimitPlaceholders(); }
   if (state) render(state);
 }
 function cycleTheme() { prefs.theme = { system: "light", light: "dark", dark: "system" }[prefs.theme] || "system"; applyPrefs(); persistPrefs(); }
@@ -543,12 +611,19 @@ function roundPct(v) {
 function pctLevel(p) {
   return p >= 100 ? "crit" : p >= 80 ? "warn" : "ok";
 }
+/* One estimate bar. pct and level arrive already rounded/graded by the host (UsageLimits), so label and
+   colour never disagree; the page only clamps the bar width. */
+function usageLine(winKey, pct, level, steps, limit, resetMin) {
+  const p = Math.max(0, Number(pct) || 0);
+  const width = p > 0 ? Math.max(3, Math.min(100, p)) : 0;
+  const rst = resetMin > 0 ? `<span class="u-rst">${esc(fmtDur(resetMin, true))}</span>` : "";
+  const tip = t("winTip", { s: steps || 0, l: limit || 0, w: t(winKey) });
+  return `<div class="u-line ${esc(level || "ok")}${p === 0 ? " zero" : ""}" title="${esc(tip)}"><div class="u-top"><span class="u-lbl">${esc(t(winKey))}</span><b>${p}%</b>${rst}</div><div class="u-bar"><i style="width:${width}%"></i></div></div>`;
+}
 function usage(a) {
-  const pct = Math.min(100, roundPct(a.loadPercent5h));
   const has = a.steps5h > 0 || a.turns5h > 0;
   return {
-    has, pct, level: pctLevel(pct),
-    width: has ? Math.max(4, pct) : 0,
+    has,
     left: t("use5h", { t: a.turns5h, s: a.steps5h, k: fmtTok(a.tokens5h) }),
     idle: a.tokens24h > 0 ? t("idle5hToday", { k: fmtTok(a.tokens24h) }) : t("idle5h")
   };
@@ -579,6 +654,7 @@ function renderStatus(s) {
 }
 
 function render(s) {
+  requestAnimationFrame(reportLayout);
   state = s;
   const logo = document.getElementById("logo");
   if (s.logoDataUri && logo.getAttribute("src") !== s.logoDataUri) logo.src = s.logoDataUri;
@@ -603,12 +679,14 @@ function render(s) {
   const liveCtx = !!s.hasActiveSession;
   const cv = ctxView(s);
   document.getElementById("ctxStat").classList.toggle("idle", !liveCtx);
-  document.getElementById("ctxVal").textContent = cv.val;
+  const cvEl = document.getElementById("ctxVal");
+  if (liveCtx) cvEl.textContent = cv.val;
+  else cvEl.innerHTML = `<span class="quiet">${esc(t("ctxIdle"))}</span>`;
   document.getElementById("ctxUnit").style.display = liveCtx ? "" : "none";
   const cf = document.getElementById("ctxFill");
   cf.style.width = cv.width + "%";
   cf.className = cv.cls;
-  document.getElementById("ctxNote").textContent = liveCtx ? t("ctxNote", { a: fmtTok(s.activeContextTokens) }) : t("ctxIdle");
+  document.getElementById("ctxNote").textContent = liveCtx ? t("ctxNote", { a: fmtTok(s.activeContextTokens) }) : "";
   document.getElementById("tokVal").textContent = fmtTok(s.totalTokens24h);
   document.getElementById("tokNote").textContent = t("turnsCache", { p: s.totalTurns24h || 0, c: (s.activeCacheHitPercent || 0).toFixed(0) });
   const total = s.accounts.length, ready = s.accounts.filter(a => a.isAuthenticated).length;
@@ -634,7 +712,6 @@ function render(s) {
     const u = usage(a);
     const id = esc(a.id);
     const meta = [];
-    if (a.isRunning) meta.push(t("running"));
     if (!a.isDefaultProfile && !a.isSharedChats) meta.push(t("separate"));
     if (noteOf(a)) meta.push(noteOf(a));
     if (a.isDefaultProfile) meta.push(t("primary"));
@@ -645,22 +722,39 @@ function render(s) {
     else if (!a.isAuthenticated) act = `<button class="b-primary" ${dis} data-act="switch" data-id="${id}">${esc(t("signIn"))}</button>`;
     else if (a.isSoleActive) act = `<span class="active-mark"><i></i>${esc(t("active"))}</span>`;
     else act = `<button class="b-soft" ${dis} data-act="switch" data-id="${id}">${esc(t("switchBtn"))}</button>`;
-    const meter = u.has
-      ? `<div class="r-meter ${u.level}"><div class="m-top"><b>${u.pct}%</b><span>${esc(fmtDur(a.resetMinutes, true))}</span></div><div class="m-bar"><i style="width:${u.width}%"></i></div></div>`
-      : `<div class="r-meter idle"><div class="m-top"><span>${esc(t("idle"))}</span></div><div class="m-bar"><i style="width:0"></i></div></div>`;
+    const meter = `<div class="r-usage">${usageLine("win5h", a.pct5h, a.level5h, a.steps5h, a.limit5h, a.resetMinutes)}${usageLine("win7d", a.pct7d, a.level7d, a.steps7d, a.limit7d, 0)}</div>`;
+    const stKey = { running: "stRunning", near: "stNear", limit: "stLimit" }[a.usageStatus] || "stIdle";
+    const pill = `<span class="st st-${esc(a.usageStatus || "idle")}"><i></i>${esc(t(stKey))}</span>`;
     const pidTip = a.pids && a.pids.length ? ` title="${esc(t("pidTip", { p: a.pids.join(", ") }))}"` : "";
     return `<div class="row ${a.isRunning ? "running" : ""}">
       <div class="av" style="--av:var(--av-${slots[a.id]})" aria-hidden="true">${esc(a.initials)}${a.isRunning ? '<span class="run"></span>' : ""}</div>
       <div class="r-body">
         <div class="r-title"><span class="r-name"${pidTip}>${esc(a.displayName)}</span><span class="tier ${a.tierBadge === "ULTRA" ? "ultra" : ""}">${esc(tierText(a))}</span>
-          ${!a.isAuthenticated ? `<span class="flag"><i></i>${esc(t("notSignedIn"))}</span>` : `<span class="r-meta">${esc(meta.join(" · "))}</span>`}</div>
-        <div class="r-sub">${esc(u.has ? u.left : u.idle)}</div>
+          <span class="r-meta">${esc(meta.join(" · "))}</span></div>
+        <div class="r-sub">${!a.isAuthenticated ? `<span class="flag"><i></i>${esc(t("notSignedIn"))}</span>` : pill}<span class="r-sub-t">${esc(u.has ? u.left : u.idle)}</span></div>
       </div>
       ${meter}
       <div class="r-act">${act}</div>
       <button class="ib menu-trigger" data-act="menu" data-id="${id}" title="${esc(t("more"))}" aria-label="${esc(t("more"))}" aria-haspopup="menu">${ICON.more}</button>
     </div>`;
   }).join("");
+}
+
+/* Tell the host how tall the page is with every row showing (CSS px, independent of zoom), so a large
+   window zooms only as far as the whole list still fits. Flex free space and auto margins are left out. */
+let lastLayoutHeight = 0;
+function reportLayout() {
+  const h = sel => { const el = document.querySelector(sel); return el ? el.offsetHeight : 0; };
+  const rows = document.getElementById("list"), kids = rows.children;
+  // natural height of the list = its children plus padding (scrollHeight would include flex free space)
+  const cs = getComputedStyle(rows);
+  const natural = (kids.length ? kids[kids.length - 1].getBoundingClientRect().bottom - kids[0].getBoundingClientRect().top : 0)
+    + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+  const panel = h(".panel") - rows.clientHeight + natural;
+  const need = Math.ceil(h(".tb") + h(".hero") + panel + h(".ft"));
+  if (Math.abs(need - lastLayoutHeight) < 2) return;
+  lastLayoutHeight = need;
+  sendCmd("reportLayout", { height: need });
 }
 
 /* ===== row menu + sheets ===== */
@@ -684,7 +778,8 @@ function openAddSheet() {
   document.getElementById("sheetTitle").textContent = t("sheetAdd");
   document.getElementById("sheetDesc").style.display = "block";
   document.getElementById("inpName").value = t("accountN", { n: ((state && state.accounts.length) || 0) + 1 });
-  document.getElementById("inpSub").value = ""; document.getElementById("inpTier").value = "";
+  document.getElementById("inpSub").value = ""; ddSet("");
+  setLimitInputs(null, null, "");
   document.getElementById("chkShare").checked = true;
   document.getElementById("shareWrap").style.display = "flex";
   document.getElementById("btnOpenSignIn").style.display = "inline-flex";
@@ -697,7 +792,8 @@ function openEditSheet(id) {
   document.getElementById("sheetDesc").style.display = "none";
   document.getElementById("inpName").value = a.displayName;
   document.getElementById("inpSub").value = isAutoBoilerplateSubtitle(a.rawSubtitle) ? "" : a.rawSubtitle;
-  document.getElementById("inpTier").value = a.tierOverride || "";
+  ddSet(a.tierOverride || "");
+  setLimitInputs(a.limit5hOverride, a.limit7dOverride, a.tierBadge);
   document.getElementById("chkShare").checked = !!a.isSharedChats;
   document.getElementById("shareWrap").style.display = a.isDefaultProfile ? "none" : "flex";
   document.getElementById("btnOpenSignIn").style.display = "none";
@@ -706,11 +802,15 @@ function openEditSheet(id) {
 function saveAccount(openAndSignIn) {
   const name = document.getElementById("inpName").value.trim();
   if (!name) { showErr(t("errName")); return; }
+  const lim5 = document.getElementById("inpLim5h").value.trim(), lim7 = document.getElementById("inpLim7d").value.trim();
+  if ([lim5, lim7].some(v => v && !/^[1-9][0-9]*$/.test(v))) { showErr(t("errLimit")); return; }
   sendCmd("saveAccount", {
     editingId,
     name,
     subtitle: document.getElementById("inpSub").value.trim(),
-    tierOverride: document.getElementById("inpTier").value,
+    tierOverride: ddValue,
+    limit5h: lim5,
+    limit7d: lim7,
     shareChats: document.getElementById("chkShare").checked,
     openAndSignIn: !!openAndSignIn
   });
@@ -730,7 +830,81 @@ function confirmDelete() {
   sendCmd("deleteProfile", { id: deletingId, deleteDisk: document.getElementById("chkDelDisk").checked });
   closeSheets();
 }
+/* ===== themed plan picker (WAI-ARIA select-only combobox pattern, simplified) ===== */
+let ddValue = "", ddActive = -1;
+const ddBtn = document.getElementById("inpTier"), ddList = document.getElementById("ddTierList");
+const ddOpts = () => [...ddList.querySelectorAll(".dd-opt")];
+/* limit fields: blank = plan default, shown as the placeholder for the plan currently picked */
+let limitTierFallback = "";
+function setLimitInputs(v5, v7, tierBadge) {
+  document.getElementById("inpLim5h").value = v5 ? String(v5) : "";
+  document.getElementById("inpLim7d").value = v7 ? String(v7) : "";
+  limitTierFallback = tierBadge || "";
+  syncLimitPlaceholders();
+}
+function syncLimitPlaceholders() {
+  const d = (state && state.limitDefaults) || null;
+  const ultra = (ddValue || limitTierFallback) === "ULTRA";
+  const n5 = d ? (ultra ? d.ultra5h : d.pro5h) : "", n7 = d ? (ultra ? d.ultra7d : d.pro7d) : "";
+  document.getElementById("inpLim5h").placeholder = n5 ? t("fLimPh", { n: n5 }) : "";
+  document.getElementById("inpLim7d").placeholder = n7 ? t("fLimPh", { n: n7 }) : "";
+}
+function ddSet(v) {
+  ddValue = v;
+  if (document.getElementById("inpLim5h")) syncLimitPlaceholders();
+  ddOpts().forEach(o => o.setAttribute("aria-selected", String(o.dataset.value === v)));
+  ddSyncLabel();
+}
+function ddSyncLabel() {
+  const sel = ddOpts().find(o => o.dataset.value === ddValue) || ddOpts()[0];
+  ddBtn.querySelector(".dd-val").textContent = sel.textContent;
+}
+function ddHighlight(i) {
+  const opts = ddOpts();
+  ddActive = (i + opts.length) % opts.length;
+  opts.forEach((o, k) => o.classList.toggle("active", k === ddActive));
+  ddList.setAttribute("aria-activedescendant", opts[ddActive].id);
+}
+function ddOpen() {
+  if (ddList.classList.contains("open")) return;
+  const r = ddBtn.getBoundingClientRect();
+  ddList.style.minWidth = r.width + "px";
+  ddList.classList.add("open");
+  const h = ddList.offsetHeight;
+  ddList.style.left = r.left + "px";
+  ddList.style.top = (r.bottom + h + 8 > innerHeight ? Math.max(8, r.top - h - 6) : r.bottom + 6) + "px";
+  ddBtn.setAttribute("aria-expanded", "true");
+  ddHighlight(Math.max(0, ddOpts().findIndex(o => o.dataset.value === ddValue)));
+  ddList.focus();
+}
+function ddClose(refocus) {
+  if (!ddList.classList.contains("open")) return false;
+  ddList.classList.remove("open");
+  ddBtn.setAttribute("aria-expanded", "false");
+  ddList.removeAttribute("aria-activedescendant");
+  if (refocus) ddBtn.focus();
+  return true;
+}
+function ddPick(i) { ddSet(ddOpts()[i].dataset.value); ddClose(true); }
+ddBtn.addEventListener("click", () => ddList.classList.contains("open") ? ddClose(true) : ddOpen());
+ddBtn.addEventListener("keydown", e => {
+  if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) { e.preventDefault(); ddOpen(); }
+});
+ddList.addEventListener("keydown", e => {
+  if (e.key === "ArrowDown") { e.preventDefault(); ddHighlight(ddActive + 1); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); ddHighlight(ddActive - 1); }
+  else if (e.key === "Home") { e.preventDefault(); ddHighlight(0); }
+  else if (e.key === "End") { e.preventDefault(); ddHighlight(ddOpts().length - 1); }
+  else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ddPick(ddActive); }
+  else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); ddClose(true); }
+  else if (e.key === "Tab") { ddClose(false); }
+});
+ddList.addEventListener("click", e => { const o = e.target.closest(".dd-opt"); if (o) ddPick(ddOpts().indexOf(o)); });
+ddList.addEventListener("mousemove", e => { const o = e.target.closest(".dd-opt"); if (o) ddHighlight(ddOpts().indexOf(o)); });
+document.addEventListener("mousedown", e => { if (!e.target.closest("#ddTier")) ddClose(false); });
+
 function closeSheets() {
+  ddClose(false);
   document.querySelectorAll(".scrim").forEach(s => s.classList.remove("open"));
   editingId = null; deletingId = null;
 }
@@ -753,7 +927,7 @@ document.addEventListener("click", e => {
 });
 document.querySelectorAll(".scrim").forEach(s => s.addEventListener("click", e => { if (e.target === s) closeSheets(); }));
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape") { closeMenu(); closeSheets(); }
+  if (e.key === "Escape") { if (ddClose(true)) return; closeMenu(); closeSheets(); }
 });
 // Title bar: start the native move only once the pointer actually moves, so a double-click
 // reaches the page and toggles maximize (Windows caption behaviour). Dragging a maximized window
