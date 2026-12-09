@@ -120,6 +120,29 @@ internal static class DwmInterop
         }
     }
 
+    /// <summary>
+    /// Matches the native frame (dark-mode flag + 1px DWM border) to the page theme.
+    /// Border colours are the joyboi fill-hover step of each look: blackboard #262626, whiteboard #ECEBE7.
+    /// </summary>
+    public static void ApplyFrameTheme(IntPtr hwnd, bool dark)
+    {
+        if (hwnd == IntPtr.Zero)
+            return;
+
+        try
+        {
+            int darkMode = dark ? 1 : 0;
+            _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkMode, sizeof(int));
+
+            // COLORREF is 0x00BBGGRR.
+            int borderColorRef = dark ? 0x00262626 : 0x00E7EBEC;
+            _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref borderColorRef, sizeof(int));
+        }
+        catch
+        {
+        }
+    }
+
     public static List<IntPtr> FindTopLevelWindowsForProcess(int processId)
     {
         var handles = new List<IntPtr>();

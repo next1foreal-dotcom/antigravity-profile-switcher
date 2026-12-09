@@ -3,1033 +3,803 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Antigravity Accounts</title>
+<title>Antigravity</title>
+<link rel="icon" href="data:," />
+<script>
+  /* Apply stored theme + language before first paint. The host injects window.__AGS_BOOT
+     (language/theme preferences + the language it resolved from Windows) ahead of this page. */
+  (function () {
+    var b = window.__AGS_BOOT || {};
+    var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    var th = b.theme === "light" || b.theme === "dark" ? b.theme : (dark ? "dark" : "light");
+    var lang = b.language === "zh" || b.language === "en" ? b.language
+      : (b.resolvedLanguage || ((navigator.language || "en").toLowerCase().indexOf("zh") === 0 ? "zh" : "en"));
+    document.documentElement.dataset.theme = th;
+    document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+  })();
+</script>
 <style>
-  :root {
-    --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
-    --text-primary: #F5F5F7;
-    --text-secondary: rgba(235, 235, 245, 0.62);
-    --text-tertiary: rgba(235, 235, 245, 0.38);
-    --green: #32D74B;
-    --amber: #FFD60A;
-    --red: #FF453A;
-  }
+/* ===== Bundled faces (SIL OFL 1.1, see fonts/OFL-*.txt). Served locally; no network. ===== */
+@font-face{font-family:"Fraunces";font-style:normal;font-weight:300 600;font-display:block;
+  src:url("fonts/fraunces-latin.woff2") format("woff2");
+  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Fraunces";font-style:normal;font-weight:300 600;font-display:block;
+  src:url("fonts/fraunces-latin-ext.woff2") format("woff2");
+  unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"Fraunces";font-style:italic;font-weight:300 600;font-display:block;
+  src:url("fonts/fraunces-italic-latin.woff2") format("woff2");
+  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Geist";font-style:normal;font-weight:300 700;font-display:block;
+  src:url("fonts/geist-latin.woff2") format("woff2");
+  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Geist";font-style:normal;font-weight:300 700;font-display:block;
+  src:url("fonts/geist-latin-ext.woff2") format("woff2");
+  unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
 
-  * {
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
-    user-select: none;
-    -webkit-user-select: none;
-  }
+/* ===== Type stacks: Latin face first; CJK falls through to faces every Windows machine has. ===== */
+:root{
+  --font-body:"Geist","Microsoft YaHei UI","PingFang SC",sans-serif;
+  --font-display:"Fraunces","Microsoft YaHei UI","PingFang SC",serif;
+  --r-btn:980px;
+  /* joyboi kind palette (foundation.css, blackboard + whiteboard share these values) */
+  --k-chat:#3d7bff;--k-mem:#34c759;--k-sys:#ffbe1a;--k-tools:#ff7a1a;--k-files:#d77bf2;--k-err:#e5484d;
+  /* avatar stops used for account identity (subset of --jb-avatar-*-bg; green/yellow/amber-ish stops are
+     left out so identity never reads as a status, signal #2231dd is left out because it is unreadable on black) */
+  --av-0:var(--k-chat);--av-1:#12bdcd;--av-2:var(--k-files);--av-3:#fa6fb8;--av-4:var(--k-tools);
+  --focus:var(--k-chat);
+}
+/* Dark = joyboi "blackboard" look (foundation.css 2148-2276) */
+:root[data-theme="dark"]{
+  --bg:#0a0a0a;--card:#181818;--shell:#1a1a1a;--fill:#202020;--fill-hover:#262626;
+  --ink:#ffffff;--ink-strong2:#b4b4b4;--ink-2:#9a9a9a;--ink-3:#828282;--ink-disabled:#6b6b6b;
+  --row-hover:color-mix(in srgb,var(--fill) 50%,var(--card));
+  --seg-on:var(--fill-hover);--glass-strong:rgba(26,26,26,.88);--scrim:rgba(0,0,0,.5);
+  --shadow-panel:0 1px 0 rgba(255,255,255,.035) inset,0 24px 60px -28px rgba(0,0,0,.9);
+  --shadow-pop:0 1px 2px rgba(0,0,0,.4),0 18px 48px rgba(0,0,0,.6);
+  --primary-bg:var(--ink);--primary-ink:var(--bg);--primary-shadow:0 1px 2px rgba(0,0,0,.4);--check:var(--ink);
+  --track:var(--fill-hover);--meter:var(--ink-3);--meter-strong:var(--ink);
+  /* text-grade steps built with the file's own recipes (--jb-blue-500 = chat 78% + white; 86% + white = its hover mix) */
+  --info-text:color-mix(in srgb,var(--k-chat) 78%,white);
+  --danger:color-mix(in srgb,#e5484d 86%,white);--danger-solid:color-mix(in srgb,#e5484d 72%,black);--danger-bg:color-mix(in srgb,var(--k-err) 14%,transparent);
+  --av-mix:18%;--av-ink-mix:80%;--av-ink-base:white;
+}
+/* Light = joyboi "whiteboard" look (foundation.css 2278-2398) */
+:root[data-theme="light"]{
+  --bg:#f7f7f6;--card:#ffffff;--shell:#ffffff;--fill:#f1f1f0;--fill-hover:#ecebe7;
+  --ink:#17181a;--ink-strong2:#3c3b37;--ink-2:#5c5b56;--ink-3:#6f6e68;--ink-disabled:#85847e;
+  --row-hover:color-mix(in srgb,var(--fill) 55%,var(--card));
+  --seg-on:var(--card);--glass-strong:rgba(255,255,255,.88);--scrim:rgba(23,24,26,.22);
+  --shadow-panel:0 1px 3px rgba(0,0,0,.05),0 22px 50px -26px rgba(0,0,0,.18);
+  --shadow-pop:0 1px 3px rgba(0,0,0,.08),0 18px 44px rgba(0,0,0,.14);
+  --primary-bg:#0e0f11;--primary-ink:#f4f3f1;--primary-shadow:0 1px 2px rgba(0,0,0,.2);--check:var(--ink);
+  --track:var(--fill-hover);--meter:var(--ink-3);--meter-strong:var(--ink);
+  /* W5: kind blue/red miss text contrast on white, so text uses the file's darker steps */
+  --info-text:color-mix(in srgb,var(--k-chat) 78%,black);
+  --danger:color-mix(in srgb,#e5484d 72%,black);--danger-solid:color-mix(in srgb,#e5484d 72%,black);--danger-bg:color-mix(in srgb,var(--k-err) 9%,transparent);
+  --av-mix:14%;--av-ink-mix:62%;--av-ink-base:black;
+}
 
-  html, body {
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    font-family: var(--font);
-    color: var(--text-primary);
-    -webkit-font-smoothing: antialiased;
-    /* Smoked optical graphite tint over Windows 11 DWM Acrylic */
-    background:
-      radial-gradient(90% 55% at 18% -8%, rgba(255, 255, 255, 0.085) 0%, transparent 68%),
-      radial-gradient(75% 50% at 88% 104%, rgba(210, 220, 235, 0.055) 0%, transparent 65%),
-      rgba(16, 18, 22, 0.86);
-  }
+/* ===== base ===== */
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden}
+body{font-family:var(--font-body);color:var(--ink);background:var(--bg);-webkit-font-smoothing:antialiased;
+  font-feature-settings:"tnum" 1;user-select:none;-webkit-user-select:none;
+  transition:background-color .12s ease-out,color .12s ease-out}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+/* WebView2 on Windows draws classic scrollbars; keep them quiet and on-token */
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--fill-hover);border-radius:10px;border:3px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:var(--ink-3);background-clip:padding-box}
+::-webkit-scrollbar-button{display:none;width:0;height:0}
+::-webkit-scrollbar-corner{background:transparent}
 
-  .shell {
-    display: flex;
-    flex-direction: column;
-    height: 100vh;
-    border: 1px solid rgba(255, 255, 255, 0.09);
-  }
+/* buttons */
+.b-primary,.b-soft,.b-ghost,.b-danger{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 15px;
+  border-radius:var(--r-btn);font-size:13px;font-weight:550;white-space:nowrap;transition:background-color .1s ease-out,transform .08s ease-out,opacity .1s}
+.b-primary{background:var(--primary-bg);color:var(--primary-ink);box-shadow:var(--primary-shadow)}
+.b-primary:hover{filter:brightness(1.08)}
+.b-soft{background:var(--fill);color:var(--ink)}
+.b-soft:hover{background:var(--fill-hover)}
+.b-ghost{color:var(--ink-2)} .b-ghost:hover{background:var(--fill);color:var(--ink)}
+.b-danger{background:var(--danger-solid);color:#ffffff}
+.b-primary:active,.b-soft:active,.b-ghost:active,.b-danger:active{transform:scale(.98)}
+button:disabled{opacity:.4;cursor:default;transform:none!important;filter:none!important}
+.spin{width:12px;height:12px;border-radius:50%;border:1.6px solid currentColor;border-right-color:transparent;animation:spin .7s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
 
-  /* Optical Liquid Glass Material */
-  .glass {
-    position: relative;
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.082) 0%, rgba(255, 255, 255, 0.038) 100%);
-    backdrop-filter: blur(40px) saturate(140%);
-    -webkit-backdrop-filter: blur(40px) saturate(140%);
-    border: 1px solid rgba(255, 255, 255, 0.105);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.20),
-      inset 0 -0.5px 0 rgba(255, 255, 255, 0.04),
-      0 10px 28px -12px rgba(0, 0, 0, 0.55);
-  }
-  .glass::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    pointer-events: none;
-    background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 0%), rgba(255, 255, 255, 0.075), transparent 68%);
-    opacity: 0;
-    transition: opacity 0.2s ease;
-  }
-  .glass:hover::before {
-    opacity: 1;
-  }
+/* popover menu */
+.popover{position:fixed;z-index:60;min-width:228px;max-width:300px;padding:6px;border-radius:16px;background:var(--glass-strong);
+  backdrop-filter:saturate(180%) blur(24px);-webkit-backdrop-filter:saturate(180%) blur(24px);box-shadow:var(--shadow-pop);
+  opacity:0;transform:translateY(-3px) scale(.98);pointer-events:none;visibility:hidden;
+  transition:opacity .1s ease-out,transform .1s ease-out,visibility 0s linear .1s}
+.popover.open{opacity:1;transform:none;pointer-events:auto;visibility:visible;transition:opacity .1s ease-out,transform .1s ease-out}
+.pop-item{display:flex;width:100%;text-align:left;padding:8px 10px;border-radius:10px;font-size:13px;color:var(--ink);line-height:1.3}
+.pop-item:hover{background:var(--fill)}
+.pop-item.danger{color:var(--danger)} .pop-item.danger:hover{background:var(--danger-bg)}
+.pop-sep{height:6px}
 
-  /* Titlebar */
-  .titlebar {
-    height: 46px;
-    padding: 0 12px 0 18px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-shrink: 0;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.065);
-  }
-  .drag-region {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    flex: 1;
-    height: 100%;
-  }
-  .title-text {
-    font-size: 13.5px;
-    font-weight: 600;
-    letter-spacing: -0.01em;
-    color: var(--text-primary);
-  }
-  .title-actions {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
+/* sheets */
+.scrim{position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;padding:24px;
+  background:var(--scrim);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);opacity:0;pointer-events:none;
+  visibility:hidden;transition:opacity .12s ease-out,visibility 0s linear .12s}
+/* hidden sheets/menus also leave the tab order and the accessibility tree */
+.scrim.open{opacity:1;pointer-events:auto;visibility:visible;transition:opacity .12s ease-out}
+.sheet{width:100%;max-width:440px;max-height:calc(100vh - 48px);overflow:auto;padding:24px;border-radius:26px;background:var(--shell);box-shadow:var(--shadow-pop);
+  transform:translateY(6px);transition:transform .12s ease-out}
+.scrim.open .sheet{transform:none}
+.sheet-sm{max-width:380px}
+.sheet-title{font-family:var(--font-display);font-size:22px;font-weight:500;letter-spacing:-.01em;line-height:1.2;margin-bottom:8px}
+.sheet-desc{font-size:13px;line-height:1.55;color:var(--ink-2);margin-bottom:18px}
+.f-label{display:block;font-size:11.5px;font-weight:500;color:var(--ink-2);margin:12px 0 6px}
+.f-input{width:100%;height:38px;padding:0 12px;border-radius:12px;border:0;background:var(--fill);color:var(--ink);font:inherit;font-size:13.5px;
+  user-select:text;-webkit-user-select:text;appearance:none;-webkit-appearance:none}
+select.f-input{background-image:linear-gradient(45deg,transparent 50%,var(--ink-2) 50%),linear-gradient(135deg,var(--ink-2) 50%,transparent 50%);
+  background-position:calc(100% - 16px) 17px,calc(100% - 11px) 17px;background-size:5px 5px;background-repeat:no-repeat;padding-right:28px}
+select.f-input option{background:var(--shell);color:var(--ink)}
+.f-input:focus{outline:2px solid var(--focus);outline-offset:0}
+.f-input::placeholder{color:var(--ink-3)}
+.f-grid{display:grid;grid-template-columns:1.4fr 1fr;gap:10px}
+.f-check{display:flex;align-items:center;gap:10px;margin-top:16px;font-size:13px;color:var(--ink);cursor:pointer}
+.f-check input{width:16px;height:16px;accent-color:var(--check);flex:none}
+.f-err{display:none;margin-top:12px;font-size:12.5px;color:var(--danger)}
+.sheet-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:22px}
+.sheet-foot-r{display:flex;gap:8px}
 
-  /* Tactile Glass Buttons */
-  .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    height: 30px;
-    padding: 0 12px;
-    border-radius: 999px;
-    font-family: var(--font);
-    font-size: 12.5px;
-    font-weight: 550;
-    color: var(--text-primary);
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.105) 0%, rgba(255, 255, 255, 0.055) 100%);
-    border: 1px solid rgba(255, 255, 255, 0.13);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 2px 6px rgba(0, 0, 0, 0.22);
-    cursor: pointer;
-    transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
-  }
-  .btn:hover:not(:disabled) {
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.165) 0%, rgba(255, 255, 255, 0.095) 100%);
-    border-color: rgba(255, 255, 255, 0.24);
-  }
-  .btn:active:not(:disabled) {
-    transform: scale(0.98);
-  }
-  .btn:disabled {
-    opacity: 0.45;
-    cursor: default;
-  }
+/* ===== Masthead layout (direction A) ===== */
+/* Content column stops growing past --content-max and centres; the title bar stays full width. */
+.app{--content-max:980px;display:flex;flex-direction:column;height:100vh}
 
-  /* Pearl-White Primary Glass Pill (Apple Tahoe / visionOS primary control) */
-  .btn-primary {
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(235, 235, 240, 0.88) 100%);
-    border: 1px solid rgba(255, 255, 255, 0.95);
-    color: #0D0E11;
-    font-weight: 600;
-    box-shadow: inset 0 1px 0 #FFFFFF, 0 6px 18px rgba(0, 0, 0, 0.34);
-  }
-  .btn-primary:hover:not(:disabled) {
-    background: #FFFFFF;
-    border-color: #FFFFFF;
-    color: #000000;
-  }
+/* titlebar */
+.tb{height:46px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 8px 0 20px}
+.brand{display:flex;align-items:center;gap:9px;min-width:0}
+.brand img{width:18px;height:18px;border-radius:5px}
+.brand img:not([src]){visibility:hidden}
+.wordmark{font-family:var(--font-display);font-size:16px;font-weight:450;font-style:italic;letter-spacing:-.01em}
+.wm-sub{font-size:12px;color:var(--ink-3);margin-left:2px}
+.tb-r{display:flex;align-items:center;gap:2px}
+.ib,.wb{width:30px;height:28px;border-radius:9px;display:inline-grid;place-items:center;color:var(--ink-2);transition:background-color .1s ease-out,color .1s}
+.ib:hover,.wb:hover{background:var(--fill);color:var(--ink)}
+.ib svg{width:15px;height:15px} .wb svg{width:10px;height:10px}
+.wb.close:hover{background:var(--danger-solid);color:#ffffff}
+.lang{height:28px;padding:0 9px;border-radius:9px;font-size:12px;color:var(--ink-3);display:inline-flex;align-items:center;gap:3px}
+.lang:hover{background:var(--fill)}
+.lang .on{color:var(--ink);font-weight:600} .lang .sl{color:var(--ink-3)}
+.tb-gap{width:10px}
 
-  .btn-subtle {
-    height: 26px;
-    padding: 0 10px;
-    font-size: 11.5px;
-    color: var(--text-secondary);
-    background: rgba(255, 255, 255, 0.05);
-    border-color: rgba(255, 255, 255, 0.08);
-    box-shadow: none;
-  }
-  .btn-subtle:hover {
-    color: var(--text-primary);
-    background: rgba(255, 255, 255, 0.11);
-    border-color: rgba(255, 255, 255, 0.16);
-  }
+/* hero / masthead */
+.hero{flex:none;padding:14px 28px 26px;width:100%;max-width:var(--content-max);margin:0 auto}
+.eyebrow{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:500;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-2)}
+:root[lang="zh-CN"] .eyebrow{letter-spacing:.08em;font-size:12px}
+.live{width:7px;height:7px;border-radius:50%;background:var(--ink-3);flex:none}
+.live.on{background:var(--k-mem);box-shadow:0 0 0 4px color-mix(in srgb,var(--k-mem) 22%,transparent)}
+.masthead{font-family:var(--font-display);font-weight:380;font-size:clamp(34px,7vw,48px);line-height:1.14;letter-spacing:-.025em;padding-bottom:2px;
+  font-variation-settings:"opsz" 144;margin-top:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.masthead.dim{color:var(--ink-2)}
+.hero-meta{margin-top:6px;font-size:13px;color:var(--ink-strong2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:1.3em}
+.hero-meta .tier-inline{color:var(--info-text);font-weight:550}
+.stats{display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:28px;margin-top:22px}
+.stat{min-width:0}
+.s-label{font-size:11.5px;color:var(--ink-2);margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s-val{font-family:var(--font-display);font-size:30px;font-weight:400;line-height:1.05;letter-spacing:-.02em;font-variation-settings:"opsz" 96;white-space:nowrap}
+.s-val small{font-size:.5em;color:var(--ink-2);margin-left:2px;letter-spacing:0}
+.s-bar{height:3px;border-radius:3px;background:var(--track);margin:8px 0 6px;overflow:hidden}
+.s-bar i{display:block;height:100%;border-radius:3px;background:var(--meter-strong);transition:width .12s ease-out}
+.s-bar i.warn{background:var(--k-sys)} .s-bar i.crit{background:var(--k-err)}
+.s-note{font-size:12px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stat:not(:first-child) .s-val{margin-bottom:17px}
+.stat.idle .s-val{color:var(--ink-3)}
 
-  .win-btn {
-    width: 30px;
-    height: 26px;
-    border-radius: 7px;
-    border: none;
-    background: transparent;
-    color: var(--text-secondary);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition: background 0.14s ease, color 0.14s ease;
-  }
-  .win-btn:hover {
-    background: rgba(255, 255, 255, 0.10);
-    color: var(--text-primary);
-  }
-  .win-btn.close:hover {
-    background: rgba(255, 69, 58, 0.85);
-    color: #FFFFFF;
-  }
+/* list panel */
+.panel{flex:1;min-height:0;width:calc(100% - 28px);max-width:calc(var(--content-max) - 28px);margin:0 auto;border-radius:26px;background:var(--card);box-shadow:var(--shadow-panel);display:flex;flex-direction:column}
+.lp-head{flex:none;display:flex;align-items:center;justify-content:space-between;padding:16px 14px 6px 22px}
+.lp-head h2{font-family:var(--font-display);font-size:19px;font-weight:450;letter-spacing:-.01em}
+.lp-head h2 .count{font-family:var(--font-body);font-size:12px;font-weight:500;color:var(--ink-3);margin-left:6px}
+.add{height:30px;padding:0 12px;font-size:12.5px}
+.add svg{width:13px;height:13px}
+.rows{flex:1;min-height:0;overflow:auto;padding:2px 8px 10px}
+.row{display:flex;align-items:center;gap:12px;padding:12px 10px 12px 14px;border-radius:18px;transition:background-color .1s ease-out}
+.row:hover{background:var(--row-hover)}
+.av{width:36px;height:36px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:12px;font-weight:600;letter-spacing:.02em;position:relative;
+  /* --av is set per row; the mixes must resolve here, not on :root */
+  background:color-mix(in srgb,var(--av) var(--av-mix),var(--card));color:color-mix(in srgb,var(--av) var(--av-ink-mix),var(--av-ink-base))}
+.av .run{position:absolute;right:-1px;bottom:-1px;width:10px;height:10px;border-radius:50%;background:var(--k-mem);box-shadow:0 0 0 2.5px var(--card)}
+.r-body{flex:1;min-width:0}
+.r-title{display:flex;align-items:baseline;gap:8px;min-width:0}
+.r-name{font-size:14.5px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 0 auto;max-width:72%}
+.tier{font-size:10px;font-weight:550;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-2);flex:none}
+.tier.ultra{color:var(--info-text)}
+.r-meta{font-size:12px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.r-sub{margin-top:3px;font-size:12px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r-meter{width:100px;flex:none}
+.m-top{display:flex;justify-content:space-between;align-items:baseline;gap:6px;font-size:11.5px;color:var(--ink-2);white-space:nowrap}
+.m-top span{overflow:hidden;text-overflow:ellipsis}
+.m-top b{font-family:var(--font-display);font-size:15px;font-weight:450;color:var(--ink)}
+.m-bar{height:3px;border-radius:3px;background:var(--track);margin-top:5px;overflow:hidden}
+.m-bar i{display:block;height:100%;border-radius:3px;background:var(--meter)}
+.r-meter.warn .m-bar i{background:var(--k-sys)} .r-meter.warn b{font-weight:600}
+.r-meter.crit .m-bar i{background:var(--k-err)} .r-meter.crit b{color:var(--danger)}
+.r-meter.idle .m-top{justify-content:flex-start;color:var(--ink-3)} .r-meter.idle .m-bar{visibility:hidden}
+.r-act{min-width:84px;flex:none;display:flex;justify-content:flex-end}
+.r-act .b-soft,.r-act .b-primary{height:30px;padding:0 14px;font-size:12.5px}
+.r-act .busy{padding:0 11px;gap:5px;opacity:1}
+/* while one row shows "Switching…", widen every action cell so the meter column stays aligned */
+.rows.busy .r-act{min-width:108px}
+.active-mark{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:550;height:30px}
+.active-mark i{width:6px;height:6px;border-radius:50%;background:var(--k-mem);box-shadow:0 0 0 3px color-mix(in srgb,var(--k-mem) 22%,transparent)}
+.flag{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:500;padding:2px 8px;border-radius:980px;background:var(--fill);color:var(--ink-2);flex:none}
+.flag i{width:6px;height:6px;border-radius:50%;background:var(--k-sys)}
+.empty{flex:1;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;padding:0 30px 30px}
+.empty h3{font-family:var(--font-display);font-size:28px;font-weight:400;letter-spacing:-.02em}
+.empty p{margin:8px 0 18px;font-size:13px;line-height:1.55;color:var(--ink-2);max-width:340px}
+.empty svg{width:13px;height:13px}
 
-  /* Top Command & Telemetry Bar */
-  .command-bar {
-    margin: 14px 18px 12px;
-    padding: 15px 17px;
-    border-radius: 18px;
-    flex-shrink: 0;
-  }
-  .command-main {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-  }
-  .session-block {
-    min-width: 0;
-  }
-  .session-eyebrow {
-    font-size: 11px;
-    color: var(--text-tertiary);
-    margin-bottom: 3px;
-  }
-  .session-active {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 16px;
-    font-weight: 650;
-    letter-spacing: -0.015em;
-    color: var(--text-primary);
-  }
-  .dot {
-    width: 7.5px;
-    height: 7.5px;
-    border-radius: 50%;
-    background: var(--text-tertiary);
-    flex-shrink: 0;
-  }
-  .dot.live {
-    background: var(--green);
-    box-shadow: 0 0 9px rgba(50, 215, 75, 0.65);
-  }
-
-  /* Compact Inline Metrics Row */
-  .metrics-strip {
-    margin-top: 13px;
-    padding-top: 11px;
-    border-top: 1px solid rgba(255, 255, 255, 0.075);
-    display: grid;
-    grid-template-columns: 1.25fr 1fr 0.85fr;
-    gap: 16px;
-    font-variant-numeric: tabular-nums;
-  }
-  .metric-item {
-    min-width: 0;
-  }
-  .metric-head {
-    display: flex;
-    justify-content: space-between;
-    font-size: 11px;
-    color: var(--text-secondary);
-    margin-bottom: 5px;
-  }
-  .metric-val {
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-  .metric-note {
-    font-size: 11px;
-    color: var(--text-tertiary);
-    margin-top: 2px;
-  }
-
-  /* Recessed Glass Hairline Progress Track */
-  .track {
-    height: 4.5px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.08);
-    box-shadow: inset 0 1px 1.5px rgba(0, 0, 0, 0.45);
-    overflow: hidden;
-  }
-  .track-fill {
-    height: 100%;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.82);
-    transition: width 0.3s ease;
-  }
-  .track-fill.warn {
-    background: var(--amber);
-  }
-  .track-fill.crit {
-    background: var(--red);
-  }
-
-  /* List Section Header */
-  .list-header {
-    padding: 2px 20px 8px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-shrink: 0;
-  }
-  .list-title {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text-secondary);
-  }
-
-  /* Scrollable Accounts List */
-  .list-scroll {
-    flex: 1;
-    overflow-y: auto;
-    padding: 0 18px 14px;
-  }
-  .list-scroll::-webkit-scrollbar {
-    width: 5px;
-  }
-  .list-scroll::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.16);
-    border-radius: 999px;
-  }
-
-  /* Account Row Card */
-  .acc-row {
-    border-radius: 15px;
-    padding: 12px 14px;
-    margin-bottom: 8px;
-    transition: background 0.16s ease, border-color 0.16s ease;
-  }
-  .acc-row.active-row {
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.065) 100%);
-    border-color: rgba(255, 255, 255, 0.23);
-  }
-
-  .row-main {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-
-  /* Monochrome Smoked Glass Monogram */
-  .monogram {
-    position: relative;
-    width: 38px;
-    height: 38px;
-    border-radius: 11px;
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.04) 100%);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 13px;
-    font-weight: 650;
-    color: var(--text-primary);
-    flex-shrink: 0;
-  }
-  .monogram-dot {
-    position: absolute;
-    right: -2px;
-    bottom: -2px;
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: var(--green);
-    border: 2px solid #16181D;
-  }
-
-  .row-body {
-    flex: 1;
-    min-width: 0;
-  }
-  .row-title-line {
-    display: flex;
-    align-items: baseline;
-    gap: 7px;
-    min-width: 0;
-  }
-  .acc-name {
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--text-primary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .acc-meta {
-    font-size: 12px;
-    color: var(--text-secondary);
-    white-space: nowrap;
-  }
-  .status-tag {
-    font-size: 11px;
-    font-weight: 550;
-    padding: 1px 7px;
-    border-radius: 999px;
-    background: rgba(255, 214, 10, 0.14);
-    border: 1px solid rgba(255, 214, 10, 0.30);
-    color: #FFE066;
-  }
-  .status-tag.err {
-    background: rgba(255, 69, 58, 0.15);
-    border-color: rgba(255, 69, 58, 0.32);
-    color: #FF8A80;
-  }
-
-  /* Usage Line inside Row */
-  .row-usage {
-    margin-top: 6px;
-    font-variant-numeric: tabular-nums;
-  }
-  .row-usage-labels {
-    display: flex;
-    justify-content: space-between;
-    font-size: 11.5px;
-    color: var(--text-secondary);
-    margin-bottom: 4px;
-  }
-  .row-usage-idle {
-    margin-top: 2px;
-    font-size: 11.5px;
-    color: var(--text-tertiary);
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* Row Controls */
-  .row-controls {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-shrink: 0;
-  }
-  .active-label {
-    font-size: 12px;
-    font-weight: 550;
-    color: var(--green);
-    padding: 0 8px;
-  }
-  .icon-btn {
-    width: 30px;
-    height: 30px;
-    padding: 0;
-    border-radius: 999px;
-  }
-
-  /* Popover Context Menu for ⋯ */
-  .popover {
-    position: fixed;
-    z-index: 60;
-    min-width: 190px;
-    padding: 5px;
-    border-radius: 13px;
-    background: rgba(28, 30, 36, 0.88);
-    backdrop-filter: blur(40px) saturate(160%);
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,0.2), 0 16px 36px rgba(0, 0, 0, 0.65);
-    display: none;
-  }
-  .popover.open {
-    display: block;
-  }
-  .pop-item {
-    width: 100%;
-    padding: 7px 10px;
-    border: none;
-    border-radius: 8px;
-    background: transparent;
-    color: var(--text-primary);
-    font-family: var(--font);
-    font-size: 12.5px;
-    text-align: left;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .pop-item:hover {
-    background: rgba(255, 255, 255, 0.11);
-  }
-  .pop-item.danger {
-    color: #FF6961;
-  }
-  .pop-sep {
-    height: 1px;
-    background: rgba(255, 255, 255, 0.08);
-    margin: 4px 6px;
-  }
-
-  /* Footer */
-  .footer {
-    height: 34px;
-    padding: 0 18px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    border-top: 1px solid rgba(255, 255, 255, 0.065);
-    font-size: 11.5px;
-    color: var(--text-tertiary);
-    flex-shrink: 0;
-  }
-  .text-btn {
-    background: none;
-    border: none;
-    color: var(--text-secondary);
-    font-family: var(--font);
-    font-size: 11.5px;
-    cursor: pointer;
-  }
-  .text-btn:hover {
-    color: var(--text-primary);
-  }
-
-  /* Modal Sheet */
-  .scrim {
-    position: fixed;
-    inset: 0;
-    z-index: 80;
-    background: rgba(0, 0, 0, 0.52);
-    backdrop-filter: blur(12px);
-    display: none;
-    align-items: center;
-    justify-content: center;
-    padding: 20px;
-  }
-  .scrim.open {
-    display: flex;
-  }
-  .sheet {
-    width: 100%;
-    max-width: 420px;
-    border-radius: 20px;
-    padding: 20px 22px;
-    background: linear-gradient(180deg, rgba(38, 40, 46, 0.88) 0%, rgba(24, 26, 31, 0.92) 100%);
-    backdrop-filter: blur(44px) saturate(160%);
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 24px 56px rgba(0, 0, 0, 0.72);
-  }
-  .sheet-title {
-    font-size: 16px;
-    font-weight: 650;
-    margin-bottom: 6px;
-  }
-  .sheet-desc {
-    font-size: 12.5px;
-    color: var(--text-secondary);
-    line-height: 1.45;
-    margin-bottom: 16px;
-  }
-  .label {
-    display: block;
-    font-size: 11.5px;
-    font-weight: 550;
-    color: var(--text-secondary);
-    margin-bottom: 5px;
-  }
-  .input, .select {
-    width: 100%;
-    height: 36px;
-    padding: 0 11px;
-    border-radius: 10px;
-    background: rgba(0, 0, 0, 0.34);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    color: var(--text-primary);
-    font-family: var(--font);
-    font-size: 13px;
-    outline: none;
-    margin-bottom: 12px;
-    user-select: text;
-    -webkit-user-select: text;
-  }
-  .input:focus, .select:focus {
-    border-color: rgba(255, 255, 255, 0.42);
-  }
-  .select option {
-    background: #1C1E24;
-    color: #F5F5F7;
-  }
-  .check-line {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    font-size: 12.5px;
-    color: var(--text-primary);
-    margin: 2px 0 16px;
-    cursor: pointer;
-  }
-  .check-line input {
-    width: 15px;
-    height: 15px;
-    accent-color: #F5F5F7;
-  }
-  .sheet-err {
-    font-size: 12px;
-    color: #FF6961;
-    margin-bottom: 10px;
-    display: none;
-  }
-  .sheet-footer {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-top: 4px;
-  }
+/* footer */
+.ft{flex:none;height:44px;width:100%;max-width:var(--content-max);margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 20px 0 28px;font-size:12px;color:var(--ink-2)}
+.status{display:flex;align-items:center;gap:8px;min-width:0}
+.status span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.status .mark{width:6px;height:6px;border-radius:50%;flex:none;background:var(--tone)}
+.status.ok{--tone:var(--k-mem);color:var(--ink)}
+.status.attention{--tone:var(--k-sys);color:var(--ink)}
+.status.info{--tone:var(--k-chat)}
+.status.error{--tone:var(--k-err);color:var(--danger)}
+.status.busy{color:var(--ink)}
+.ft-r{display:flex;gap:4px;flex:none}
+.link{display:inline-flex;align-items:center;height:28px;padding:0 9px;border-radius:9px;color:var(--ink-2);font-size:12px} .link:hover{background:var(--fill);color:var(--ink)}
+@media (max-height:600px){.hero{padding-top:6px;padding-bottom:14px}.masthead{font-size:30px;margin-top:6px}.stats{margin-top:12px}.s-val{font-size:24px}.lp-head{padding-top:10px}.row{padding-top:9px;padding-bottom:9px}}
+@media (max-width:600px){.stats{gap:18px}.r-meter{width:88px}.hero{padding-left:24px;padding-right:24px}}
+/* Tall windows (maximized): the card hugs its rows instead of stretching into an empty slab, the status footer
+   stays right under it, and the whole column sits centred below the title bar instead of hanging from the top. */
+@media (min-height:900px){.panel{flex:0 1 auto}.hero{margin-top:auto}.ft{margin-bottom:auto}}
+@media (min-width:1100px) and (min-height:760px){.hero{padding-top:28px;padding-bottom:32px}.masthead{font-size:58px}.s-val{font-size:34px}.stats{gap:40px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation-duration:0s!important}}
 </style>
 </head>
 <body>
-  <div class="shell">
-    <!-- Titlebar -->
-    <header class="titlebar">
-      <div class="drag-region" id="dragRegion">
-        <span class="title-text">Antigravity Accounts</span>
-      </div>
-      <div class="title-actions">
-        <button class="btn btn-subtle" onclick="sendCmd('refresh')">Refresh</button>
-        <button class="btn btn-subtle" onclick="sendCmd('hideToTray')" title="Minimize to System Tray">Tray</button>
-        <button class="win-btn" onclick="sendCmd('minimize')" title="Minimize">
-          <svg width="10" height="2" viewBox="0 0 10 2"><rect width="10" height="1.5" rx="0.75" fill="currentColor"/></svg>
-        </button>
-        <button class="win-btn close" onclick="sendCmd('close')" title="Close">
-          <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg>
-        </button>
-      </div>
-    </header>
-
-    <!-- Primary Session & Telemetry Glass Card -->
-    <section class="command-bar glass">
-      <div class="command-main">
-        <div class="session-block">
-          <div class="session-eyebrow">Current session</div>
-          <div class="session-active">
-            <span id="sessionDot" class="dot"></span>
-            <span id="sessionName">No window open</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="metrics-strip">
-        <div class="metric-item">
-          <div class="metric-head">
-            <span>Active chat context</span>
-            <span id="ctxPct">0%</span>
-          </div>
-          <div class="track"><div id="ctxFill" class="track-fill" style="width:0%"></div></div>
-          <div id="ctxNote" class="metric-note">0 / 300K tokens</div>
-        </div>
-
-        <div class="metric-item">
-          <div class="metric-head"><span>24h usage</span></div>
-          <div id="tok24h" class="metric-val">0 tok</div>
-          <div id="turns24h" class="metric-note">0 prompts · 0% cache</div>
-        </div>
-
-        <div class="metric-item">
-          <div class="metric-head"><span>Available</span></div>
-          <div id="poolVal" class="metric-val">0 of 0 ready</div>
-          <div id="poolSub" class="metric-note">Shared chat history</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Accounts Header -->
-    <div class="list-header">
-      <span id="accountsHeading" class="list-title">Accounts</span>
-      <button class="btn" style="height:28px; font-size:12px;" onclick="openAddSheet()">+ Add account</button>
+<div class="app">
+  <header class="tb" id="dragRegion">
+    <div class="brand"><img id="logo" alt="" /><span class="wordmark">Antigravity</span><span class="wm-sub" data-i18n="accounts"></span></div>
+    <div class="tb-r">
+      <button id="btnLang" class="lang" data-i18n-title="language"><span data-l="zh">中</span><span class="sl" aria-hidden="true">/</span><span data-l="en">EN</span></button>
+      <button id="btnTheme" class="ib"></button>
+      <span class="tb-gap"></span>
+      <button class="ib" data-icon="refresh" data-i18n-title="refresh" onclick="sendCmd('refresh')"></button>
+      <button class="ib" data-icon="tray" data-i18n-title="trayTip" onclick="sendCmd('hideToTray')"></button>
+      <button class="wb" data-icon="min" data-i18n-title="minimize" onclick="sendCmd('minimize')"></button>
+      <button id="btnMax" class="wb" data-icon="max" data-i18n-title="maximize" onclick="sendCmd('toggleMaximize')"></button>
+      <button class="wb close" data-icon="close" data-i18n-title="close" onclick="sendCmd('close')"></button>
     </div>
+  </header>
 
-    <!-- Accounts List -->
-    <main class="list-scroll" id="listContainer"></main>
-
-    <!-- Footer -->
-    <footer class="footer">
-      <span id="footerStatus">Ready</span>
-      <div style="display:flex; align-items:center; gap:12px;">
-        <button id="btnRestoreDefault" class="text-btn" style="display:none;" onclick="sendCmd('restoreDefault')">Restore primary ↺</button>
-        <button class="text-btn" onclick="sendCmd('openVaultFolder')">Profiles folder ↗</button>
+  <section class="hero">
+    <div class="eyebrow"><span id="liveDot" class="live"></span><span id="eyebrow"></span></div>
+    <h1 id="heroName" class="masthead"></h1>
+    <div id="heroMeta" class="hero-meta"></div>
+    <div class="stats">
+      <div class="stat" id="ctxStat">
+        <div class="s-label" data-i18n="ctx"></div>
+        <div class="s-val"><span id="ctxVal">0</span><small id="ctxUnit">%</small></div>
+        <div class="s-bar"><i id="ctxFill"></i></div>
+        <div id="ctxNote" class="s-note"></div>
       </div>
-    </footer>
-  </div>
-
-  <!-- Row Context Menu Popover -->
-  <div id="rowMenu" class="popover"></div>
-
-  <!-- Add / Edit Account Sheet -->
-  <div id="sheetAddEdit" class="scrim">
-    <div class="sheet">
-      <div id="sheetTitle" class="sheet-title">Add Google Account</div>
-      <div id="sheetDesc" class="sheet-desc">
-        Opens a new Antigravity window so you can sign in with Google in your browser. Chats and skills stay shared across accounts.
+      <div class="stat">
+        <div class="s-label" data-i18n="usage24"></div>
+        <div class="s-val"><span id="tokVal">0</span><small>tok</small></div>
+        <div id="tokNote" class="s-note"></div>
       </div>
-
-      <label class="label">Name</label>
-      <input id="inpName" class="input" type="text" placeholder="e.g. Work Ultra" />
-
-      <div style="display:grid; grid-template-columns: 1.35fr 1fr; gap: 10px;">
-        <div>
-          <label class="label">Note or email (optional)</label>
-          <input id="inpSub" class="input" type="text" placeholder="user@gmail.com" />
-        </div>
-        <div>
-          <label class="label">Plan</label>
-          <select id="inpTier" class="select">
-            <option value="">Auto</option>
-            <option value="ULTRA">Ultra</option>
-            <option value="PRO">Pro</option>
-          </select>
-        </div>
+      <div class="stat">
+        <div class="s-label" data-i18n="available"></div>
+        <div class="s-val"><span id="poolVal">0</span><small id="poolTotal"></small></div>
+        <div id="poolNote" class="s-note"></div>
       </div>
+    </div>
+  </section>
 
-      <label id="shareWrap" class="check-line">
-        <input id="chkShare" type="checkbox" checked />
-        <span>Share chat history, projects, and skills</span>
-      </label>
+  <main class="panel">
+    <div class="lp-head" id="lpHead">
+      <h2><span data-i18n="accounts"></span><span id="count" class="count"></span></h2>
+      <button class="b-ghost add" onclick="openAddSheet()"><span data-icon="plus" style="display:inline-grid"></span><span data-i18n="add"></span></button>
+    </div>
+    <div class="rows" id="list"></div>
+  </main>
 
-      <div id="sheetErr" class="sheet-err"></div>
+  <footer class="ft">
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+    <div class="ft-r">
+      <button id="btnRestore" class="link" style="display:none" onclick="sendCmd('restoreDefault')" data-i18n="restore"></button>
+      <button class="link" onclick="sendCmd('openVaultFolder')" data-i18n="folder"></button>
+    </div>
+  </footer>
+</div>
 
-      <div class="sheet-footer">
-        <button class="btn" onclick="closeSheets()">Cancel</button>
-        <div style="display:flex; gap:8px;">
-          <button id="btnSaveSlot" class="btn" onclick="saveAccount(false)">Save</button>
-          <button id="btnOpenSignIn" class="btn btn-primary" onclick="saveAccount(true)">Open &amp; sign in</button>
-        </div>
+<div id="rowMenu" class="popover" role="menu"></div>
+
+<div id="sheetAddEdit" class="scrim">
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div id="sheetTitle" class="sheet-title"></div>
+    <div id="sheetDesc" class="sheet-desc" data-i18n="sheetDesc"></div>
+    <label class="f-label" for="inpName" data-i18n="fName"></label>
+    <input id="inpName" class="f-input" type="text" data-i18n-ph="fNamePh" maxlength="40" />
+    <div class="f-grid">
+      <div><label class="f-label" for="inpSub" data-i18n="fSub"></label>
+        <input id="inpSub" class="f-input" type="text" data-i18n-ph="fSubPh" maxlength="80" /></div>
+      <div><label class="f-label" for="inpTier" data-i18n="fPlan"></label>
+        <select id="inpTier" class="f-input"><option value="" data-i18n="planAuto"></option><option value="ULTRA" data-i18n="ultra"></option><option value="PRO" data-i18n="pro"></option></select></div>
+    </div>
+    <label id="shareWrap" class="f-check"><input id="chkShare" type="checkbox" checked /><span data-i18n="fShare"></span></label>
+    <div id="sheetErr" class="f-err" role="alert"></div>
+    <div class="sheet-foot">
+      <button class="b-ghost" onclick="closeSheets()" data-i18n="cancel"></button>
+      <div class="sheet-foot-r">
+        <button class="b-soft" onclick="saveAccount(false)" data-i18n="save"></button>
+        <button id="btnOpenSignIn" class="b-primary" onclick="saveAccount(true)" data-i18n="openSignIn"></button>
       </div>
     </div>
   </div>
+</div>
 
-  <!-- Delete Confirmation Sheet -->
-  <div id="sheetDelete" class="scrim">
-    <div class="sheet" style="max-width:380px;">
-      <div id="delTitle" class="sheet-title">Remove account?</div>
-      <div id="delDesc" class="sheet-desc">Shared chats in your primary profile will not be touched.</div>
-      <label id="delDiskWrap" class="check-line">
-        <input id="chkDelDisk" type="checkbox" />
-        <span>Delete local login folder from disk</span>
-      </label>
-      <div class="sheet-footer">
-        <button class="btn" onclick="closeSheets()">Cancel</button>
-        <button id="btnConfirmDelete" class="btn" style="background:rgba(255,69,58,0.85); border-color:rgba(255,105,97,0.5); color:#FFF;" onclick="confirmDelete()">Remove</button>
-      </div>
+<div id="sheetDelete" class="scrim">
+  <div class="sheet sheet-sm" role="dialog" aria-modal="true" aria-labelledby="delTitle">
+    <div id="delTitle" class="sheet-title"></div>
+    <div id="delDesc" class="sheet-desc"></div>
+    <label id="delDiskWrap" class="f-check"><input id="chkDelDisk" type="checkbox" /><span data-i18n="delDisk"></span></label>
+    <div class="sheet-foot">
+      <button class="b-ghost" onclick="closeSheets()" data-i18n="cancel"></button>
+      <button id="btnConfirmDelete" class="b-danger" onclick="confirmDelete()"></button>
     </div>
   </div>
+</div>
 
 <script>
-  let state = null;
-  let editingId = null;
-  let deletingId = null;
+/* ===== i18n (keys must match between en and zh; host status keys are st_*) ===== */
+const I18N = {
+  en: /*i18n:en*/{
+    accounts: "Accounts", add: "Add account", addFirst: "Add your first account",
+    language: "Switch language", theme: "Theme", themeSystem: "System", themeLight: "Light", themeDark: "Dark",
+    refresh: "Refresh", trayTip: "Minimize to system tray", minimize: "Minimize", maximize: "Maximize", restoreWindow: "Restore", close: "Close", more: "More actions",
+    currentSession: "Current session", nowRunning: "Now running", noWindow: "No window open",
+    noWindowHint: "Pick an account below to open Antigravity.",
+    ctx: "Active chat context", usage24: "24h usage", available: "Available",
+    ctxNote: "{a} / 300K tok", ctxIdle: "No running session", turnsCache: "{p} prompts · {c}% cached", poolSub: "{u} Ultra · {p} Pro",
+    emptyTitle: "No accounts yet", emptyBody: "Each account is an isolated Antigravity profile. Only one runs at a time.",
+    ultra: "Ultra", pro: "Pro", running: "Running", active: "Active", idle: "Idle", separate: "Separate chats",
+    notSignedIn: "Not signed in", primary: "Primary", pidTip: "Process ID {p}",
+    switchBtn: "Switch", switching: "Switching…", signIn: "Sign in",
+    use5h: "{t} prompts · {s} calls · {k} tok in 5h", resetsIn: "Resets in {r}",
+    idle5h: "No calls in last 5h", idle5hToday: "No calls in last 5h · {k} tok today",
+    durHM: "{h}h {m}m", durM: "{m}m", durHMs: "{h}h {m}m", durMs: "{m}m",
+    footerDefault: "Shared chat history active", restore: "Restore primary ↺", folder: "Profiles folder ↗",
+    menuEdit: "Edit account…", menuClose: "Close window", menuRelogin: "Sign in with another Google account…",
+    menuRemove: "Remove account…", menuHide: "Hide from switcher…",
+    sheetAdd: "Add Google account", sheetEdit: "Edit account",
+    sheetDesc: "Opens a new Antigravity window so you can sign in with Google in your browser. Chats and skills stay shared across accounts.",
+    fName: "Name", fNamePh: "e.g. Work Ultra", fSub: "Note or email (optional)", fSubPh: "user@gmail.com",
+    fPlan: "Plan", planAuto: "Auto", fShare: "Share chat history, projects, and skills",
+    cancel: "Cancel", save: "Save", openSignIn: "Open & sign in", errName: "Enter an account name.",
+    delTitle: "Remove {n}?", hideTitle: "Hide {n}?",
+    delDesc: "Shared chats in your primary profile will not be touched. Leave the box unchecked to keep the local folder and only remove it from this list.",
+    hideDesc: "Removes the primary Windows profile from this list without touching C:\\Users or shared chats. You can restore it anytime from the footer.",
+    delDisk: "Delete local login folder from disk", remove: "Remove", hide: "Hide", accountN: "Account {n}",
+    st_refreshed: "Refreshed accounts and usage",
+    st_closing: "Closing {n}…", st_closed: "Closed {n}",
+    st_resettingSignIn: "Resetting sign-in and opening a fresh window…",
+    st_signInReopened: "New window open. Sign in with the other Google account in your browser.",
+    st_removingDisk: "Closing windows and deleting the local folder…", st_removingList: "Removing account from the list…",
+    st_hidPrimary: "Primary Windows profile hidden (files kept)",
+    st_removedDisk: "Account removed and its local login folder deleted",
+    st_removedList: "Account removed from the list (shared chats untouched)",
+    st_restoredPrimary: "Primary Windows profile restored",
+    st_openedForSignIn: "Opened {n}. Click Sign in inside Antigravity.", st_created: "Added {n}",
+    st_updatingShare: "Updating shared chats for {n}…", st_updated: "Updated {n}",
+    st_switching: "Switching to {n}…", st_active: "Active account: {n}",
+    st_switchError: "Switch failed: {msg}", st_actionError: "Something went wrong: {msg}"
+  }/*end:en*/,
+  zh: /*i18n:zh*/{
+    accounts: "账号", add: "添加账号", addFirst: "添加第一个账号",
+    language: "切换语言", theme: "主题", themeSystem: "跟随系统", themeLight: "浅色", themeDark: "深色",
+    refresh: "刷新", trayTip: "最小化到系统托盘", minimize: "最小化", maximize: "最大化", restoreWindow: "向下还原", close: "关闭", more: "更多操作",
+    currentSession: "当前会话", nowRunning: "正在运行", noWindow: "没有打开的窗口",
+    noWindowHint: "在下方选一个账号打开 Antigravity。",
+    ctx: "当前对话上下文", usage24: "24 小时用量", available: "可用账号",
+    ctxNote: "{a} / 300K tok", ctxIdle: "没有运行中的会话", turnsCache: "{p} 次提问 · 缓存命中 {c}%", poolSub: "{u} Ultra · {p} Pro",
+    emptyTitle: "还没有账号", emptyBody: "每个账号是一个隔离的 Antigravity 配置，同一时间只运行一个。",
+    ultra: "Ultra", pro: "Pro", running: "运行中", active: "使用中", idle: "空闲", separate: "独立聊天",
+    notSignedIn: "未登录", primary: "主账号", pidTip: "进程 ID {p}",
+    switchBtn: "切换", switching: "切换中…", signIn: "登录",
+    use5h: "5 小时内 {t} 次提问 · {s} 次调用 · {k} tok", resetsIn: "{r}后重置",
+    idle5h: "近 5 小时无调用", idle5hToday: "近 5 小时无调用 · 今日 {k} tok",
+    durHM: "{h}小时{m}分", durM: "{m}分钟", durHMs: "{h}时{m}分", durMs: "{m}分",
+    footerDefault: "共享聊天记录已开启", restore: "恢复主账号 ↺", folder: "配置文件夹 ↗",
+    menuEdit: "编辑账号…", menuClose: "关闭窗口", menuRelogin: "换一个 Google 账号登录…",
+    menuRemove: "移除账号…", menuHide: "从切换器隐藏…",
+    sheetAdd: "添加 Google 账号", sheetEdit: "编辑账号",
+    sheetDesc: "会打开一个新的 Antigravity 窗口，在浏览器里用 Google 登录。聊天记录和技能在各账号间共享。",
+    fName: "名称", fNamePh: "例如：工作 Ultra", fSub: "备注或邮箱（可选）", fSubPh: "user@gmail.com",
+    fPlan: "套餐", planAuto: "自动", fShare: "共享聊天记录、项目和技能",
+    cancel: "取消", save: "保存", openSignIn: "打开并登录", errName: "请输入账号名称。",
+    delTitle: "移除 {n}？", hideTitle: "隐藏 {n}？",
+    delDesc: "主账号里的共享聊天不受影响。不勾选则保留本地文件夹，只从列表中移除。",
+    hideDesc: "只把 Windows 主配置从列表中移除，不动 C:\\Users 和共享聊天。随时可在底栏恢复。",
+    delDisk: "同时删除本地登录文件夹", remove: "移除", hide: "隐藏", accountN: "账号 {n}",
+    st_refreshed: "已刷新账号与用量",
+    st_closing: "正在关闭 {n}…", st_closed: "已关闭 {n}",
+    st_resettingSignIn: "正在重置登录并打开新窗口…",
+    st_signInReopened: "新窗口已打开，请在浏览器里用另一个 Google 账号登录。",
+    st_removingDisk: "正在关闭窗口并删除本地文件夹…", st_removingList: "正在从列表移除账号…",
+    st_hidPrimary: "已隐藏 Windows 主配置（文件保留）",
+    st_removedDisk: "已移除账号并删除本地登录文件夹",
+    st_removedList: "已从列表移除账号（共享聊天不受影响）",
+    st_restoredPrimary: "已恢复 Windows 主配置",
+    st_openedForSignIn: "已打开 {n}，请在 Antigravity 内点击登录。", st_created: "已添加 {n}",
+    st_updatingShare: "正在更新 {n} 的共享聊天…", st_updated: "已更新 {n}",
+    st_switching: "正在切换到 {n}…", st_active: "当前账号：{n}",
+    st_switchError: "切换失败：{msg}", st_actionError: "操作出错：{msg}"
+  }/*end:zh*/
+};
 
-  document.addEventListener("mousemove", (e) => {
-    document.querySelectorAll(".glass").forEach((el) => {
-      const r = el.getBoundingClientRect();
-      el.style.setProperty("--mx", `${e.clientX - r.left}px`);
-      el.style.setProperty("--my", `${e.clientY - r.top}px`);
-    });
+const ICON = {
+  refresh: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.2 6.2A5.4 5.4 0 0 0 3.1 5M2.8 9.8A5.4 5.4 0 0 0 12.9 11"/><path d="M13.4 2.6v3.6H9.8M2.6 13.4V9.8h3.6"/></svg>',
+  tray: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v7M5 6.7 8 9.7l3-3"/><path d="M2.8 10.5v1.6c0 .8.6 1.4 1.4 1.4h7.6c.8 0 1.4-.6 1.4-1.4v-1.6"/></svg>',
+  min: '<svg viewBox="0 0 10 10"><rect x="0" y="4.4" width="10" height="1.3" rx=".65" fill="currentColor"/></svg>',
+  close: '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg>',
+  max: '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.15"><rect x="1.1" y="1.1" width="7.8" height="7.8" rx="1.3"/></svg>',
+  restore: '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linejoin="round"><rect x="1.1" y="3.1" width="5.8" height="5.8" rx="1.1"/><path d="M3.1 3.1V2.4c0-.7.6-1.3 1.3-1.3h3.2c.7 0 1.3.6 1.3 1.3v3.2c0 .7-.6 1.3-1.3 1.3h-.7"/></svg>',
+  sun: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.6v1.3M8 13.1v1.3M1.6 8h1.3M13.1 8h1.3M3.5 3.5l.9.9M11.6 11.6l.9.9M3.5 12.5l.9-.9M11.6 4.4l.9-.9"/></svg>',
+  moon: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M13.2 10.1A5.6 5.6 0 0 1 5.9 2.8a5.6 5.6 0 1 0 7.3 7.3Z"/></svg>',
+  system: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="5.6"/><path d="M8 2.4v11.2A5.6 5.6 0 0 0 8 2.4Z" fill="currentColor"/></svg>',
+  plus: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>',
+  more: '<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>'
+};
+
+/* ===== host bridge ===== */
+function sendCmd(action, payload = {}) {
+  if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage({ action, ...payload });
+}
+
+/* ===== preferences: stored choice (system/zh/en, system/light/dark) + resolved values ===== */
+const boot = window.__AGS_BOOT || null;
+const mql = window.matchMedia("(prefers-color-scheme: dark)");
+const prefs = { language: "system", theme: "system", systemLanguage: "en", adopted: false };
+function adoptPrefs(p) {
+  if (!p || prefs.adopted) return;
+  prefs.language = p.language || "system";
+  prefs.theme = p.theme || "system";
+  prefs.systemLanguage = p.resolvedLanguage === "zh" ? "zh" : (p.resolvedLanguage === "en" ? "en"
+    : ((navigator.language || "en").toLowerCase().startsWith("zh") ? "zh" : "en"));
+  prefs.adopted = true;
+}
+function lang() { return prefs.language === "zh" || prefs.language === "en" ? prefs.language : prefs.systemLanguage; }
+function resolvedTheme() { return prefs.theme === "light" || prefs.theme === "dark" ? prefs.theme : (mql.matches ? "dark" : "light"); }
+function t(key, p = {}) {
+  let s = (I18N[lang()] && I18N[lang()][key]) ?? I18N.en[key] ?? key;
+  for (const k in p) s = s.split("{" + k + "}").join(p[k]);
+  return s;
+}
+function persistPrefs() { sendCmd("setPreferences", { language: prefs.language, theme: prefs.theme, resolvedTheme: resolvedTheme() }); }
+function applyPrefs() {
+  const root = document.documentElement;
+  root.dataset.theme = resolvedTheme();
+  root.dataset.themePref = prefs.theme;
+  root.lang = lang() === "zh" ? "zh-CN" : "en";
+  document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll("[data-i18n-ph]").forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
+  document.querySelectorAll("[data-i18n-title]").forEach(el => { el.title = t(el.dataset.i18nTitle); el.setAttribute("aria-label", el.title); });
+  document.querySelectorAll(".lang [data-l]").forEach(e => e.classList.toggle("on", e.dataset.l === lang()));
+  const tb = document.getElementById("btnTheme");
+  const themeKey = prefs.theme === "light" ? "themeLight" : prefs.theme === "dark" ? "themeDark" : "themeSystem";
+  tb.innerHTML = ICON[prefs.theme === "light" ? "sun" : prefs.theme === "dark" ? "moon" : "system"];
+  tb.title = t("theme") + ": " + t(themeKey);
+  tb.setAttribute("aria-label", tb.title);
+  if (state) render(state);
+}
+function cycleTheme() { prefs.theme = { system: "light", light: "dark", dark: "system" }[prefs.theme] || "system"; applyPrefs(); persistPrefs(); }
+function toggleLang() { prefs.language = lang() === "zh" ? "en" : "zh"; applyPrefs(); persistPrefs(); }
+mql.addEventListener("change", () => { if (prefs.theme === "system") { applyPrefs(); persistPrefs(); } });
+
+/* ===== formatting ===== */
+function fmtTok(n) {
+  if (!n || n <= 0) return "0";
+  if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + "M";
+  if (n >= 1_000) return (n / 1_000).toFixed(0) + "K";
+  return String(n);
+}
+function fmtDur(min, short) {
+  if (!min || min <= 0) return "";
+  const h = Math.floor(min / 60), m = min % 60;
+  if (short) return h > 0 ? t("durHMs", { h, m }) : t("durMs", { m });
+  return h > 0 ? t("durHM", { h, m }) : t("durM", { m });
+}
+function esc(s) { const d = document.createElement("div"); d.textContent = s ?? ""; return d.innerHTML; }
+function isAutoBoilerplateSubtitle(raw) {
+  if (!raw) return true; const x = raw.trim();
+  return x === "Default Windows Profile" || x.startsWith("Isolated Vault") || x.startsWith("Isolated Login") || x.startsWith("Vault:");
+}
+function tierText(a) { return a.tierBadge === "ULTRA" ? t("ultra") : t("pro"); }
+function noteOf(a) {
+  if (isAutoBoilerplateSubtitle(a.rawSubtitle)) return "";
+  const note = a.rawSubtitle.trim();
+  return note.toLowerCase() === String(a.displayName || "").trim().toLowerCase() ? "" : note;
+}
+/* Stable identity colour per account: FNV-1a hash of the id onto the five avatar stops; when two
+   listed accounts land on the same stop, the later one probes to the next free stop. */
+const AV_STOPS = 5;
+function avatarSlots(accounts) {
+  const used = new Set(), map = {};
+  for (const a of accounts) {
+    let h = 2166136261;
+    for (const ch of String(a.id)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; }
+    let slot = h % AV_STOPS;
+    for (let i = 0; i < AV_STOPS && used.has(slot); i++) slot = (slot + 1) % AV_STOPS;
+    used.add(slot); map[a.id] = slot;
+  }
+  return map;
+}
+// Percentages are rounded once; the colour level and the printed label both use that value,
+// so a chip never reads "100%" while still coloured as a warning.
+function roundPct(v) {
+  return Math.round(Math.max(0, Number(v) || 0));
+}
+function pctLevel(p) {
+  return p >= 100 ? "crit" : p >= 80 ? "warn" : "ok";
+}
+function usage(a) {
+  const pct = Math.min(100, roundPct(a.loadPercent5h));
+  const has = a.steps5h > 0 || a.turns5h > 0;
+  return {
+    has, pct, level: pctLevel(pct),
+    width: has ? Math.max(4, pct) : 0,
+    left: t("use5h", { t: a.turns5h, s: a.steps5h, k: fmtTok(a.tokens5h) }),
+    idle: a.tokens24h > 0 ? t("idle5hToday", { k: fmtTok(a.tokens24h) }) : t("idle5h")
+  };
+}
+
+function ctxView(s) {
+  if (!s.hasActiveSession) return { val: "—", width: 0, cls: "" };
+  const pct = roundPct(s.contextBudgetPercent);
+  const level = pctLevel(pct);
+  return { val: String(pct), width: Math.min(100, Math.max(pct, s.activeContextTokens > 0 ? 3 : 0)), cls: level === "ok" ? "" : level };
+}
+
+/* ===== render ===== */
+let state = null, editingId = null, deletingId = null;
+function findAcc(id) { return state && state.accounts.find(x => x.id === id); }
+
+function renderStatus(s) {
+  const st = document.getElementById("status");
+  const msg = s.status;
+  const tone = msg ? (msg.tone || "neutral") : "neutral";
+  const text = msg ? t(msg.key, msg.args || {}) : t("footerDefault");
+  let lead = "";
+  if (tone === "busy" || s.isBusy) lead = '<i class="spin"></i>';
+  else if (tone === "ok" || tone === "attention" || tone === "error" || tone === "info") lead = '<i class="mark"></i>';
+  st.className = "status " + tone;
+  st.innerHTML = lead + `<span>${esc(text)}</span>`;
+  st.title = text;
+}
+
+function render(s) {
+  state = s;
+  const logo = document.getElementById("logo");
+  if (s.logoDataUri && logo.getAttribute("src") !== s.logoDataUri) logo.src = s.logoDataUri;
+
+  const running = s.accounts.filter(a => a.isRunning);
+  const live = s.activeNames && s.activeNames.length > 0;
+  document.getElementById("liveDot").className = "live" + (live ? " on" : "");
+  document.getElementById("eyebrow").textContent = live ? t("nowRunning") : t("currentSession");
+  const hn = document.getElementById("heroName");
+  hn.textContent = live ? s.activeNames.join(", ") : t("noWindow");
+  hn.className = "masthead" + (live ? "" : " dim");
+  const r0 = running[0];
+  const hm = document.getElementById("heroMeta");
+  if (r0 && running.length === 1) {
+    const parts = [noteOf(r0), r0.resetMinutes ? t("resetsIn", { r: fmtDur(r0.resetMinutes) }) : ""].filter(Boolean).map(esc);
+    hm.innerHTML = [`<span class="tier-inline">${esc(tierText(r0))}</span>`, ...parts].join("  ·  ");
+  } else {
+    hm.textContent = live ? "" : (s.accounts.length ? t("noWindowHint") : "");
+  }
+
+  // No running Antigravity = no live context: neutral empty state, never a warning bar.
+  const liveCtx = !!s.hasActiveSession;
+  const cv = ctxView(s);
+  document.getElementById("ctxStat").classList.toggle("idle", !liveCtx);
+  document.getElementById("ctxVal").textContent = cv.val;
+  document.getElementById("ctxUnit").style.display = liveCtx ? "" : "none";
+  const cf = document.getElementById("ctxFill");
+  cf.style.width = cv.width + "%";
+  cf.className = cv.cls;
+  document.getElementById("ctxNote").textContent = liveCtx ? t("ctxNote", { a: fmtTok(s.activeContextTokens) }) : t("ctxIdle");
+  document.getElementById("tokVal").textContent = fmtTok(s.totalTokens24h);
+  document.getElementById("tokNote").textContent = t("turnsCache", { p: s.totalTurns24h || 0, c: (s.activeCacheHitPercent || 0).toFixed(0) });
+  const total = s.accounts.length, ready = s.accounts.filter(a => a.isAuthenticated).length;
+  const ultra = s.accounts.filter(a => a.tierBadge === "ULTRA").length;
+  document.getElementById("poolVal").textContent = ready;
+  document.getElementById("poolTotal").textContent = "/ " + total;
+  document.getElementById("poolNote").textContent = t("poolSub", { u: ultra, p: total - ultra });
+  document.getElementById("count").textContent = total;
+  document.getElementById("lpHead").style.display = total ? "flex" : "none";
+  document.getElementById("btnRestore").style.display = s.hideDefaultProfile ? "inline-flex" : "none";
+  renderStatus(s);
+
+  const list = document.getElementById("list");
+  if (!total) {
+    list.innerHTML = `<div class="empty"><h3>${esc(t("emptyTitle"))}</h3><p>${esc(t("emptyBody"))}</p>
+      <button class="b-primary" data-act="add">${ICON.plus}${esc(t("addFirst"))}</button></div>`;
+    list.style.display = "flex"; return;
+  }
+  list.style.display = "block";
+  list.classList.toggle("busy", !!(s.isBusy && s.busyProfileId));
+  const slots = avatarSlots(s.accounts);
+  list.innerHTML = s.accounts.map(a => {
+    const u = usage(a);
+    const id = esc(a.id);
+    const meta = [];
+    if (a.isRunning) meta.push(t("running"));
+    if (!a.isDefaultProfile && !a.isSharedChats) meta.push(t("separate"));
+    if (noteOf(a)) meta.push(noteOf(a));
+    if (a.isDefaultProfile) meta.push(t("primary"));
+    const busyHere = s.isBusy && s.busyProfileId === a.id;
+    const dis = s.isBusy ? "disabled" : "";
+    let act;
+    if (busyHere) act = `<button class="b-soft busy" disabled><i class="spin"></i>${esc(t("switching"))}</button>`;
+    else if (!a.isAuthenticated) act = `<button class="b-primary" ${dis} data-act="switch" data-id="${id}">${esc(t("signIn"))}</button>`;
+    else if (a.isSoleActive) act = `<span class="active-mark"><i></i>${esc(t("active"))}</span>`;
+    else act = `<button class="b-soft" ${dis} data-act="switch" data-id="${id}">${esc(t("switchBtn"))}</button>`;
+    const meter = u.has
+      ? `<div class="r-meter ${u.level}"><div class="m-top"><b>${u.pct}%</b><span>${esc(fmtDur(a.resetMinutes, true))}</span></div><div class="m-bar"><i style="width:${u.width}%"></i></div></div>`
+      : `<div class="r-meter idle"><div class="m-top"><span>${esc(t("idle"))}</span></div><div class="m-bar"><i style="width:0"></i></div></div>`;
+    const pidTip = a.pids && a.pids.length ? ` title="${esc(t("pidTip", { p: a.pids.join(", ") }))}"` : "";
+    return `<div class="row ${a.isRunning ? "running" : ""}">
+      <div class="av" style="--av:var(--av-${slots[a.id]})" aria-hidden="true">${esc(a.initials)}${a.isRunning ? '<span class="run"></span>' : ""}</div>
+      <div class="r-body">
+        <div class="r-title"><span class="r-name"${pidTip}>${esc(a.displayName)}</span><span class="tier ${a.tierBadge === "ULTRA" ? "ultra" : ""}">${esc(tierText(a))}</span>
+          ${!a.isAuthenticated ? `<span class="flag"><i></i>${esc(t("notSignedIn"))}</span>` : `<span class="r-meta">${esc(meta.join(" · "))}</span>`}</div>
+        <div class="r-sub">${esc(u.has ? u.left : u.idle)}</div>
+      </div>
+      ${meter}
+      <div class="r-act">${act}</div>
+      <button class="ib menu-trigger" data-act="menu" data-id="${id}" title="${esc(t("more"))}" aria-label="${esc(t("more"))}" aria-haspopup="menu">${ICON.more}</button>
+    </div>`;
+  }).join("");
+}
+
+/* ===== row menu + sheets ===== */
+function openRowMenu(btn, id) {
+  const a = findAcc(id); if (!a) return;
+  const m = document.getElementById("rowMenu");
+  const item = (act, key, cls = "") => `<button class="pop-item ${cls}" role="menuitem" data-act="${act}" data-id="${esc(a.id)}">${esc(t(key))}</button>`;
+  let h = item("edit", "menuEdit");
+  if (a.isRunning) h += item("stop", "menuClose");
+  h += '<div class="pop-sep"></div>';
+  h += a.isDefaultProfile ? item("delete", "menuHide", "danger") : item("relogin", "menuRelogin") + item("delete", "menuRemove", "danger");
+  m.innerHTML = h; m.classList.add("open");
+  const r = btn.getBoundingClientRect(), mw = m.offsetWidth, mh = m.offsetHeight;
+  m.style.left = Math.max(10, Math.min(innerWidth - mw - 10, r.right - mw)) + "px";
+  m.style.top = (r.bottom + mh + 10 > innerHeight ? Math.max(10, r.top - mh - 6) : r.bottom + 6) + "px";
+}
+function closeMenu() { document.getElementById("rowMenu").classList.remove("open"); }
+function showErr(msg) { const e = document.getElementById("sheetErr"); e.textContent = msg; e.style.display = msg ? "block" : "none"; }
+function openAddSheet() {
+  editingId = null;
+  document.getElementById("sheetTitle").textContent = t("sheetAdd");
+  document.getElementById("sheetDesc").style.display = "block";
+  document.getElementById("inpName").value = t("accountN", { n: ((state && state.accounts.length) || 0) + 1 });
+  document.getElementById("inpSub").value = ""; document.getElementById("inpTier").value = "";
+  document.getElementById("chkShare").checked = true;
+  document.getElementById("shareWrap").style.display = "flex";
+  document.getElementById("btnOpenSignIn").style.display = "inline-flex";
+  showErr(""); document.getElementById("sheetAddEdit").classList.add("open");
+  const n = document.getElementById("inpName"); n.focus(); n.select();
+}
+function openEditSheet(id) {
+  const a = findAcc(id); if (!a) return; editingId = a.id;
+  document.getElementById("sheetTitle").textContent = t("sheetEdit");
+  document.getElementById("sheetDesc").style.display = "none";
+  document.getElementById("inpName").value = a.displayName;
+  document.getElementById("inpSub").value = isAutoBoilerplateSubtitle(a.rawSubtitle) ? "" : a.rawSubtitle;
+  document.getElementById("inpTier").value = a.tierOverride || "";
+  document.getElementById("chkShare").checked = !!a.isSharedChats;
+  document.getElementById("shareWrap").style.display = a.isDefaultProfile ? "none" : "flex";
+  document.getElementById("btnOpenSignIn").style.display = "none";
+  showErr(""); document.getElementById("sheetAddEdit").classList.add("open");
+}
+function saveAccount(openAndSignIn) {
+  const name = document.getElementById("inpName").value.trim();
+  if (!name) { showErr(t("errName")); return; }
+  sendCmd("saveAccount", {
+    editingId,
+    name,
+    subtitle: document.getElementById("inpSub").value.trim(),
+    tierOverride: document.getElementById("inpTier").value,
+    shareChats: document.getElementById("chkShare").checked,
+    openAndSignIn: !!openAndSignIn
   });
+  closeSheets();
+}
+function openDeleteSheet(id) {
+  const a = findAcc(id); if (!a) return; deletingId = a.id; const def = !!a.isDefaultProfile;
+  document.getElementById("delTitle").textContent = t(def ? "hideTitle" : "delTitle", { n: a.displayName });
+  document.getElementById("delDesc").textContent = t(def ? "hideDesc" : "delDesc");
+  document.getElementById("delDiskWrap").style.display = def ? "none" : "flex";
+  document.getElementById("chkDelDisk").checked = false;
+  document.getElementById("btnConfirmDelete").textContent = t(def ? "hide" : "remove");
+  document.getElementById("sheetDelete").classList.add("open");
+}
+function confirmDelete() {
+  if (!deletingId) return;
+  sendCmd("deleteProfile", { id: deletingId, deleteDisk: document.getElementById("chkDelDisk").checked });
+  closeSheets();
+}
+function closeSheets() {
+  document.querySelectorAll(".scrim").forEach(s => s.classList.remove("open"));
+  editingId = null; deletingId = null;
+}
 
-  document.addEventListener("click", (e) => {
-    if (!e.target.closest("#rowMenu") && !e.target.closest(".menu-trigger")) {
-      document.getElementById("rowMenu").classList.remove("open");
-    }
+/* ===== events ===== */
+document.addEventListener("click", e => {
+  const el = e.target.closest("[data-act]");
+  if (!e.target.closest("#rowMenu") && !(el && el.dataset.act === "menu")) closeMenu();
+  if (!el) return;
+  const id = el.dataset.id;
+  switch (el.dataset.act) {
+    case "menu": e.stopPropagation(); openRowMenu(el, id); break;
+    case "switch": sendCmd("switchProfile", { id }); break;
+    case "add": openAddSheet(); break;
+    case "edit": closeMenu(); openEditSheet(id); break;
+    case "stop": closeMenu(); sendCmd("stopProfile", { id }); break;
+    case "relogin": closeMenu(); sendCmd("reloginProfile", { id }); break;
+    case "delete": closeMenu(); openDeleteSheet(id); break;
+  }
+});
+document.querySelectorAll(".scrim").forEach(s => s.addEventListener("click", e => { if (e.target === s) closeSheets(); }));
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") { closeMenu(); closeSheets(); }
+});
+// Title bar: start the native move only once the pointer actually moves, so a double-click
+// reaches the page and toggles maximize (Windows caption behaviour). Dragging a maximized window
+// restores it and Aero Snap works, because the host runs the system move loop (HTCAPTION).
+const dragRegion = document.getElementById("dragRegion");
+let dragArm = null;
+dragRegion.addEventListener("mousedown", e => {
+  if (e.button !== 0 || e.target.closest("button")) return;
+  dragArm = e.detail >= 2 ? null : { x: e.screenX, y: e.screenY };
+});
+window.addEventListener("mousemove", e => {
+  if (!dragArm) return;
+  if (!(e.buttons & 1)) { dragArm = null; return; }
+  if (Math.abs(e.screenX - dragArm.x) + Math.abs(e.screenY - dragArm.y) < 4) return;
+  dragArm = null;
+  sendCmd("dragWindow");
+});
+window.addEventListener("mouseup", () => { dragArm = null; });
+dragRegion.addEventListener("dblclick", e => { if (!e.target.closest("button")) sendCmd("toggleMaximize"); });
+function setMaximized(m) {
+  const b = document.getElementById("btnMax");
+  b.dataset.i18nTitle = m ? "restoreWindow" : "maximize";
+  b.dataset.icon = m ? "restore" : "max";
+  b.innerHTML = ICON[b.dataset.icon];
+  b.title = t(b.dataset.i18nTitle);
+  b.setAttribute("aria-label", b.title);
+  document.documentElement.classList.toggle("maximized", m);
+}
+document.getElementById("btnLang").addEventListener("click", toggleLang);
+document.getElementById("btnTheme").addEventListener("click", cycleTheme);
+
+/* ===== boot ===== */
+document.querySelectorAll("[data-icon]").forEach(e => { e.innerHTML = ICON[e.dataset.icon]; });
+adoptPrefs(boot);
+applyPrefs();
+renderStatus({ status: null, isBusy: false });
+if (window.chrome && window.chrome.webview) {
+  window.chrome.webview.addEventListener("message", ev => {
+    const msg = ev.data;
+    if (msg && msg.type === "state") {
+      if (!prefs.adopted) { adoptPrefs(msg.payload.prefs); applyPrefs(); }
+      render(msg.payload);
+    } else if (msg && msg.type === "windowState") setMaximized(!!msg.maximized);
   });
-
-  document.getElementById("dragRegion").addEventListener("mousedown", (e) => {
-    if (e.button === 0) sendCmd("dragWindow");
-  });
-
-  function sendCmd(action, payload = {}) {
-    if (window.chrome && window.chrome.webview) {
-      window.chrome.webview.postMessage({ action, ...payload });
-    }
-  }
-
-  function fmtTok(n) {
-    if (!n || n <= 0) return "0";
-    if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + "M";
-    if (n >= 1_000) return (n / 1_000).toFixed(0) + "K";
-    return String(n);
-  }
-
-  function esc(s) {
-    const d = document.createElement("div");
-    d.textContent = s ?? "";
-    return d.innerHTML;
-  }
-
-  function isAutoBoilerplateSubtitle(raw) {
-    if (!raw) return true;
-    const t = raw.trim();
-    return t === "Default Windows Profile"
-      || t.startsWith("Isolated Vault")
-      || t.startsWith("Isolated Login")
-      || t.startsWith("Vault:");
-  }
-
-  function render(s) {
-    state = s;
-
-    // Session header
-    const dot = document.getElementById("sessionDot");
-    const sName = document.getElementById("sessionName");
-    if (s.activeNames && s.activeNames.length > 0) {
-      dot.className = "dot live";
-      sName.textContent = s.activeNames.join(", ");
-    } else {
-      dot.className = "dot";
-      sName.textContent = "No window open";
-    }
-
-    // Telemetry strip
-    const ctxPct = Math.max(0, s.contextBudgetPercent || 0);
-    document.getElementById("ctxPct").textContent = `${ctxPct.toFixed(0)}%`;
-    const ctxFill = document.getElementById("ctxFill");
-    ctxFill.style.width = `${Math.min(100, Math.max(ctxPct, s.activeContextTokens > 0 ? 3 : 0))}%`;
-    ctxFill.className = "track-fill" + (ctxPct >= 100 ? " crit" : (ctxPct >= 80 ? " warn" : ""));
-    document.getElementById("ctxNote").textContent = `${fmtTok(s.activeContextTokens)} / 300K tok`;
-
-    document.getElementById("tok24h").textContent = `${fmtTok(s.totalTokens24h)} tok`;
-    document.getElementById("turns24h").textContent = `${s.totalTurns24h || 0} prompts · ${(s.activeCacheHitPercent || 0).toFixed(0)}% cached`;
-
-    const total = s.accounts.length;
-    const ready = s.accounts.filter(a => a.isAuthenticated).length;
-    const ultra = s.accounts.filter(a => a.tierBadge === "ULTRA").length;
-    document.getElementById("poolVal").textContent = `${ready} of ${total} ready`;
-    document.getElementById("poolSub").textContent = `${ultra} Ultra, ${total - ultra} Pro`;
-
-    document.getElementById("accountsHeading").textContent = `Accounts (${total})`;
-    document.getElementById("btnRestoreDefault").style.display = s.hideDefaultProfile ? "inline" : "none";
-    if (s.footerText) {
-      document.getElementById("footerStatus").textContent = s.footerText;
-    }
-
-    const list = document.getElementById("listContainer");
-    list.innerHTML = s.accounts.map(a => {
-      const tierText = a.tierBadge === "ULTRA" ? "Ultra" : "Pro";
-      const customNote = !isAutoBoilerplateSubtitle(a.rawSubtitle) ? a.rawSubtitle : "";
-      const metaParts = [tierText];
-      if (a.isRunning) metaParts.push("Running");
-      if (!a.isDefaultProfile && !a.isSharedChats) metaParts.push("Separate chats");
-      if (customNote) metaParts.push(customNote);
-
-      let tagHtml = "";
-      if (!a.isAuthenticated) {
-        tagHtml = `<span class="status-tag">Not signed in</span>`;
-      }
-
-      const dotHtml = a.isRunning
-        ? `<span class="monogram-dot"></span>`
-        : "";
-
-      // Usage display: show bar when active in 5h; quiet single line when 0 calls in 5h
-      let usageHtml = "";
-      const pct = Math.min(100, Math.max(0, a.loadPercent5h || 0));
-      if (a.steps5h > 0 || a.turns5h > 0) {
-        const barCls = pct >= 80 ? "track-fill warn" : "track-fill";
-        const width = Math.max(4, pct);
-        const leftTxt = `${a.turns5h} prompts · ${a.steps5h} calls · ${fmtTok(a.tokens5h)} tok in 5h`;
-        const rightTxt = `${pct.toFixed(0)}%${a.resetLabel ? " · resets " + a.resetLabel : ""}`;
-        usageHtml = `
-          <div class="row-usage">
-            <div class="row-usage-labels">
-              <span>${esc(leftTxt)}</span>
-              <span>${esc(rightTxt)}</span>
-            </div>
-            <div class="track"><div class="${barCls}" style="width:${width}%"></div></div>
-          </div>`;
-      } else {
-        const idleTxt = a.tokens24h > 0
-          ? `No calls in last 5h · ${fmtTok(a.tokens24h)} tok today`
-          : `No calls in last 5h`;
-        usageHtml = `<div class="row-usage-idle">${esc(idleTxt)}</div>`;
-      }
-
-      let primaryAction = "";
-      if (!a.isAuthenticated) {
-        primaryAction = `<button class="btn btn-primary" style="height:28px; padding:0 12px; font-size:12px;" onclick="sendCmd('switchProfile', { id: '${esc(a.id)}' })">Sign in</button>`;
-      } else if (a.isSoleActive) {
-        primaryAction = `<span class="active-label">Active</span>`;
-      } else {
-        primaryAction = `<button class="btn" style="height:28px; padding:0 12px; font-size:12px;" onclick="sendCmd('switchProfile', { id: '${esc(a.id)}' })">Switch</button>`;
-      }
-
-      return `
-        <div class="acc-row glass ${a.isRunning ? "active-row" : ""}">
-          <div class="row-main">
-            <div class="monogram">
-              ${esc(a.initials)}
-              ${dotHtml}
-            </div>
-
-            <div class="row-body">
-              <div class="row-title-line">
-                <span class="acc-name">${esc(a.displayName)}</span>
-                <span class="acc-meta">${esc(metaParts.join(" · "))}</span>
-                ${tagHtml}
-              </div>
-              ${usageHtml}
-            </div>
-
-            <div class="row-controls">
-              ${primaryAction}
-              <button class="btn btn-subtle icon-btn menu-trigger" style="width:28px; height:28px;" onclick="openRowMenu(event, '${esc(a.id)}')" title="More actions">
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>
-              </button>
-            </div>
-          </div>
-        </div>
-      `;
-    }).join("");
-  }
-
-  function openRowMenu(ev, id) {
-    ev.stopPropagation();
-    const a = state?.accounts?.find(x => x.id === id);
-    if (!a) return;
-
-    const menu = document.getElementById("rowMenu");
-    let items = `
-      <button class="pop-item" onclick="closeMenu(); openEditSheet('${esc(a.id)}')">
-        <span>Edit account…</span>
-      </button>
-    `;
-
-    if (a.isRunning) {
-      items += `
-        <button class="pop-item" onclick="closeMenu(); sendCmd('stopProfile', { id: '${esc(a.id)}' })">
-          <span>Close window</span>
-        </button>`;
-    }
-
-    if (!a.isDefaultProfile) {
-      items += `
-        <div class="pop-sep"></div>
-        <button class="pop-item" onclick="closeMenu(); sendCmd('reloginProfile', { id: '${esc(a.id)}' })">
-          <span>Sign in with another Google account…</span>
-        </button>
-        <button class="pop-item danger" onclick="closeMenu(); openDeleteSheet('${esc(a.id)}')">
-          <span>Remove account…</span>
-        </button>`;
-    } else {
-      items += `
-        <div class="pop-sep"></div>
-        <button class="pop-item danger" onclick="closeMenu(); openDeleteSheet('${esc(a.id)}')">
-          <span>Hide from switcher…</span>
-        </button>`;
-    }
-
-    menu.innerHTML = items;
-    menu.classList.add("open");
-
-    const rect = ev.currentTarget.getBoundingClientRect();
-    const menuW = 225;
-    const left = Math.max(12, Math.min(window.innerWidth - menuW - 12, rect.right - menuW));
-    const top = (rect.bottom + 180 > window.innerHeight) ? Math.max(12, rect.top - 165) : rect.bottom + 6;
-    menu.style.left = `${left}px`;
-    menu.style.top = `${top}px`;
-  }
-
-  function closeMenu() {
-    document.getElementById("rowMenu").classList.remove("open");
-  }
-
-  function openAddSheet() {
-    editingId = null;
-    const n = (state?.accounts?.length || 2) + 1;
-    document.getElementById("sheetTitle").textContent = "Add Google Account";
-    document.getElementById("sheetDesc").style.display = "block";
-    document.getElementById("inpName").value = `Account ${n}`;
-    document.getElementById("inpSub").value = "";
-    document.getElementById("inpTier").value = "";
-    document.getElementById("chkShare").checked = true;
-    document.getElementById("shareWrap").style.display = "flex";
-    document.getElementById("btnOpenSignIn").style.display = "inline-flex";
-    document.getElementById("sheetErr").style.display = "none";
-    document.getElementById("sheetAddEdit").classList.add("open");
-    document.getElementById("inpName").focus();
-    document.getElementById("inpName").select();
-  }
-
-  function openEditSheet(id) {
-    const a = state?.accounts?.find(x => x.id === id);
-    if (!a) return;
-    editingId = a.id;
-    document.getElementById("sheetTitle").textContent = "Edit Account";
-    document.getElementById("sheetDesc").style.display = "none";
-    document.getElementById("inpName").value = a.displayName;
-    document.getElementById("inpSub").value = isAutoBoilerplateSubtitle(a.rawSubtitle) ? "" : (a.rawSubtitle || "");
-    document.getElementById("inpTier").value = a.tierOverride || "";
-    document.getElementById("chkShare").checked = !!a.isSharedChats;
-    document.getElementById("shareWrap").style.display = a.isDefaultProfile ? "none" : "flex";
-    document.getElementById("btnOpenSignIn").style.display = "none";
-    document.getElementById("sheetErr").style.display = "none";
-    document.getElementById("sheetAddEdit").classList.add("open");
-  }
-
-  function saveAccount(openAndSignIn) {
-    const name = document.getElementById("inpName").value.trim();
-    if (!name) {
-      const err = document.getElementById("sheetErr");
-      err.textContent = "Enter an account name.";
-      err.style.display = "block";
-      return;
-    }
-    sendCmd("saveAccount", {
-      editingId,
-      name,
-      subtitle: document.getElementById("inpSub").value.trim(),
-      tierOverride: document.getElementById("inpTier").value,
-      shareChats: document.getElementById("chkShare").checked,
-      accentHex: "#F5F5F7",
-      openAndSignIn: !!openAndSignIn
-    });
-    closeSheets();
-  }
-
-  function openDeleteSheet(id) {
-    const a = state?.accounts?.find(x => x.id === id);
-    if (!a) return;
-    deletingId = a.id;
-    const isDef = !!a.isDefaultProfile;
-    document.getElementById("delTitle").textContent = isDef ? `Hide ${a.displayName}?` : `Remove ${a.displayName}?`;
-    document.getElementById("delDesc").textContent = isDef
-      ? "Removes the primary Windows profile from this list without touching C:\\Users or shared chats. You can restore it anytime from the footer."
-      : "Shared chats in your primary profile will not be touched. Leave the box unchecked to keep the local folder and only remove it from this list.";
-    document.getElementById("delDiskWrap").style.display = isDef ? "none" : "flex";
-    document.getElementById("chkDelDisk").checked = false;
-    document.getElementById("btnConfirmDelete").textContent = isDef ? "Hide" : "Remove";
-    document.getElementById("sheetDelete").classList.add("open");
-  }
-
-  function confirmDelete() {
-    if (!deletingId) return;
-    sendCmd("deleteProfile", {
-      id: deletingId,
-      deleteDisk: document.getElementById("chkDelDisk").checked
-    });
-    closeSheets();
-  }
-
-  function closeSheets() {
-    document.getElementById("sheetAddEdit").classList.remove("open");
-    document.getElementById("sheetDelete").classList.remove("open");
-  }
-
-  if (window.chrome && window.chrome.webview) {
-    window.chrome.webview.addEventListener("message", (ev) => {
-      const msg = ev.data;
-      if (msg && msg.type === "state") render(msg.payload);
-      else if (msg && msg.type === "openAddModal") openAddSheet();
-    });
-    sendCmd("uiReady");
-  }
+  sendCmd("uiReady", { resolvedTheme: resolvedTheme() });
+}
 </script>
 </body>
 </html>

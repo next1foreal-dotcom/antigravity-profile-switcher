@@ -34,6 +34,21 @@ public sealed class SwitcherEngine
         Config = _discovery.LoadOrInitialize(_configFilePath, Config.ProfilesRootDir, Config.AntigravityExePath);
     }
 
+    /// <summary>Persists the UI language / theme choice; unknown values fall back to "system".</summary>
+    /// <summary>Stores the UI language/theme choice. Returns false (and does not touch the file) when nothing changed.</summary>
+    public bool SetUiPreferences(string? language, string? theme)
+    {
+        var lang = UiPreferenceValues.NormalizeLanguage(language);
+        var look = UiPreferenceValues.NormalizeTheme(theme);
+        if (lang == Config.Language && look == Config.Theme)
+            return false;
+
+        Config.Language = lang;
+        Config.Theme = look;
+        _discovery.Save(_configFilePath, Config);
+        return true;
+    }
+
     public bool IsAuthenticated(AccountProfile profile) => _discovery.IsProfileAuthenticated(profile);
 
     public bool IsSharedChatsEnabled(AccountProfile profile) => _linker.IsSharedModeEnabled(profile);

@@ -49,6 +49,9 @@ public sealed class ProfileDiscoveryService
         if (string.IsNullOrWhiteSpace(config.AntigravityExePath))
             config.AntigravityExePath = defaultAntigravityExePath;
 
+        config.Language = UiPreferenceValues.NormalizeLanguage(config.Language);
+        config.Theme = UiPreferenceValues.NormalizeTheme(config.Theme);
+
         // Ensure Default profile exists at index 0 unless explicitly hidden by user
         var existingDefault = config.Profiles.FirstOrDefault(p => p.IsDefaultProfile);
         if (existingDefault == null && !config.HideDefaultProfile)

@@ -11,7 +11,7 @@ public partial class App : Application
     private EventWaitHandle? _wakeEvent;
     private CancellationTokenSource? _wakeCts;
 
-    protected override async void OnStartup(StartupEventArgs e)
+    protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
@@ -29,48 +29,45 @@ public partial class App : Application
             }
             catch { }
 
+            string title;
+            try
+            {
+                title = (MainWindow as MainWindow)?.Strings.ErrorDialogTitle
+                    ?? Core.Services.HostStrings.English.ErrorDialogTitle;
+            }
+            catch
+            {
+                title = Core.Services.HostStrings.English.ErrorDialogTitle;
+            }
+
             MessageBox.Show(
                 args.Exception.Message,
-                "Antigravity Switcher Error",
+                title,
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
             args.Handled = true;
         };
 
-        string? screenshotPath = null;
-        bool openAddModal = false;
-        for (int i = 0; i < e.Args.Length; i++)
-        {
-            if (e.Args[i] == "--self-screenshot" && i + 1 < e.Args.Length)
-                screenshotPath = e.Args[++i];
-            else if (e.Args[i] == "--open-add-modal")
-                openAddModal = true;
-        }
+        var deskName = DwmInterop.GetCurrentDesktopSafeName();
+        var mutexName = $"Local\\AntigravityAccountSwitcher_SingleInstance_{deskName}";
+        var wakeName = $"Local\\AntigravityAccountSwitcher_Wake_{deskName}";
 
-        bool isSelfScreenshot = screenshotPath != null;
-        if (!isSelfScreenshot)
+        _singleInstanceMutex = new Mutex(true, mutexName, out bool isNew);
+        if (!isNew)
         {
-            var deskName = DwmInterop.GetCurrentDesktopSafeName();
-            var mutexName = $"Local\\AntigravityAccountSwitcher_SingleInstance_{deskName}";
-            var wakeName = $"Local\\AntigravityAccountSwitcher_Wake_{deskName}";
-
-            _singleInstanceMutex = new Mutex(true, mutexName, out bool isNew);
-            if (!isNew)
+            try
             {
-                try
-                {
-                    using var existingWake = EventWaitHandle.OpenExisting(wakeName);
-                    existingWake.Set();
-                }
-                catch { }
-                Shutdown();
-                return;
+                using var existingWake = EventWaitHandle.OpenExisting(wakeName);
+                existingWake.Set();
             }
-
-            _wakeEvent = new EventWaitHandle(false, EventResetMode.AutoReset, wakeName);
+            catch { }
+            Shutdown();
+            return;
         }
 
-        var window = new MainWindow(isSelfScreenshotMode: isSelfScreenshot);
+        _wakeEvent = new EventWaitHandle(false, EventResetMode.AutoReset, wakeName);
+
+        var window = new MainWindow();
         MainWindow = window;
         window.Show();
 
@@ -94,18 +91,6 @@ public partial class App : Application
                     }
                 }
             }, token);
-        }
-
-        if (screenshotPath != null)
-        {
-            try
-            {
-                await window.CaptureWebViewScreenshotAsync(screenshotPath, openAddModal);
-            }
-            finally
-            {
-                window.CloseForSelfTest();
-            }
         }
     }
 

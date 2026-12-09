@@ -2,6 +2,7 @@ using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
 using AntigravitySwitcher.Core.Models;
+using AntigravitySwitcher.Core.Services;
 
 namespace AntigravitySwitcher.App.Services;
 
@@ -12,6 +13,18 @@ public sealed class TrayIconService : IDisposable
     private readonly Action _onShowWindow;
     private readonly Func<string, Task> _onSwitchToProfile;
     private readonly Action _onExitApp;
+    private HostStrings _strings = HostStrings.English;
+
+    // Deliberately blackboard in both page themes (the menu pops over the taskbar, not the window);
+    // it does not follow the page's light/dark choice. Revisit with review AGS-2-CR1 #7.
+    // Blackboard look (joyboi foundation.css): shell #1a1a1a, fill-hover #262626, ink-1 #fff,
+    // ink-2 #b4b4b4, kind-mem #34c759 (running), status-error #e5484d (exit).
+    private static readonly Color Shell = Color.FromArgb(0x1a, 0x1a, 0x1a);
+    private static readonly Color FillHover = Color.FromArgb(0x26, 0x26, 0x26);
+    private static readonly Color Ink1 = Color.FromArgb(0xff, 0xff, 0xff);
+    private static readonly Color Ink2 = Color.FromArgb(0xb4, 0xb4, 0xb4);
+    private static readonly Color KindMem = Color.FromArgb(0x34, 0xc7, 0x59);
+    private static readonly Color StatusError = Color.FromArgb(0xe5, 0x48, 0x4d);
 
     public TrayIconService(
         Stream iconStream,
@@ -26,8 +39,8 @@ public sealed class TrayIconService : IDisposable
         _menu = new ContextMenuStrip
         {
             Renderer = new DarkMenuRenderer(),
-            BackColor = Color.FromArgb(18, 25, 41),
-            ForeColor = Color.FromArgb(241, 245, 249),
+            BackColor = Shell,
+            ForeColor = Ink1,
             Font = new Font("Segoe UI", 9.5f, FontStyle.Regular),
             ShowImageMargin = false,
         };
@@ -35,12 +48,19 @@ public sealed class TrayIconService : IDisposable
         _notifyIcon = new NotifyIcon
         {
             Icon = new Icon(iconStream),
-            Text = "Antigravity Account Switcher",
+            Text = _strings.TrayTooltip,
             ContextMenuStrip = _menu,
             Visible = true,
         };
 
         _notifyIcon.DoubleClick += (_, _) => _onShowWindow();
+    }
+
+    /// <summary>Switches tray wording; takes effect on the next <see cref="UpdateMenu"/>.</summary>
+    public void SetStrings(HostStrings strings)
+    {
+        _strings = strings;
+        _notifyIcon.Text = strings.TrayTooltip;
     }
 
     public void UpdateMenu(
@@ -53,10 +73,10 @@ public sealed class TrayIconService : IDisposable
         {
             bool isRunning = runningPids.TryGetValue(profile.Id, out var pids) && pids.Count > 0;
             var prefix = isRunning ? "● " : "○ ";
-            var suffix = isRunning ? "  (Running)" : string.Empty;
+            var suffix = isRunning ? _strings.TrayRunningSuffix : string.Empty;
             var item = new ToolStripMenuItem($"{prefix}{profile.DisplayName}{suffix}")
             {
-                ForeColor = isRunning ? Color.FromArgb(52, 211, 153) : Color.FromArgb(226, 232, 240),
+                ForeColor = isRunning ? KindMem : Ink1,
                 Padding = new Padding(6, 3, 6, 3),
             };
             var capturedId = profile.Id;
@@ -66,17 +86,17 @@ public sealed class TrayIconService : IDisposable
 
         _menu.Items.Add(new ToolStripSeparator());
 
-        var openItem = new ToolStripMenuItem("Open Switcher Dashboard")
+        var openItem = new ToolStripMenuItem(_strings.TrayOpenDashboard)
         {
-            ForeColor = Color.FromArgb(226, 232, 240),
+            ForeColor = Ink2,
             Padding = new Padding(6, 3, 6, 3),
         };
         openItem.Click += (_, _) => _onShowWindow();
         _menu.Items.Add(openItem);
 
-        var exitItem = new ToolStripMenuItem("Exit Switcher")
+        var exitItem = new ToolStripMenuItem(_strings.TrayExit)
         {
-            ForeColor = Color.FromArgb(248, 113, 113),
+            ForeColor = StatusError,
             Padding = new Padding(6, 3, 6, 3),
         };
         exitItem.Click += (_, _) => _onExitApp();
@@ -111,16 +131,16 @@ public sealed class TrayIconService : IDisposable
 
     private sealed class DarkColorTable : ProfessionalColorTable
     {
-        public override Color ToolStripDropDownBackground => Color.FromArgb(18, 25, 41);
-        public override Color MenuBorder => Color.FromArgb(39, 53, 82);
-        public override Color MenuItemBorder => Color.FromArgb(56, 189, 248);
-        public override Color MenuItemSelected => Color.FromArgb(30, 43, 69);
-        public override Color MenuItemSelectedGradientBegin => Color.FromArgb(30, 43, 69);
-        public override Color MenuItemSelectedGradientEnd => Color.FromArgb(30, 43, 69);
-        public override Color ImageMarginGradientBegin => Color.FromArgb(18, 25, 41);
-        public override Color ImageMarginGradientMiddle => Color.FromArgb(18, 25, 41);
-        public override Color ImageMarginGradientEnd => Color.FromArgb(18, 25, 41);
-        public override Color SeparatorDark => Color.FromArgb(35, 48, 73);
-        public override Color SeparatorLight => Color.FromArgb(35, 48, 73);
+        public override Color ToolStripDropDownBackground => Shell;
+        public override Color MenuBorder => FillHover;
+        public override Color MenuItemBorder => FillHover;
+        public override Color MenuItemSelected => FillHover;
+        public override Color MenuItemSelectedGradientBegin => FillHover;
+        public override Color MenuItemSelectedGradientEnd => FillHover;
+        public override Color ImageMarginGradientBegin => Shell;
+        public override Color ImageMarginGradientMiddle => Shell;
+        public override Color ImageMarginGradientEnd => Shell;
+        public override Color SeparatorDark => FillHover;
+        public override Color SeparatorLight => FillHover;
     }
 }

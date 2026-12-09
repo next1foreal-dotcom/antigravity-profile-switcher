@@ -26,7 +26,10 @@
   <ItemGroup>
     <Resource Include="Assets\logo.png" />
     <Resource Include="Assets\app.ico" />
-    <EmbeddedResource Include="Assets\ui.html" />
+    <!-- Served from disk through a WebView2 virtual host (see MainWindow.InitializeWebViewAsync). -->
+    <Content Include="Assets\ui.html" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- Bundled Fraunces + Geist woff2 subsets and their SIL OFL 1.1 licence texts. -->
+    <Content Include="Assets\fonts\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

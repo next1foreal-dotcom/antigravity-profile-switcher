@@ -20,5 +20,11 @@ public sealed class SwitcherConfig
     public bool MinimizeToTrayOnClose { get; set; } = false;
     public bool HideDefaultProfile { get; set; } = false;
     public List<string> IgnoredProfilePaths { get; set; } = new();
+
+    /// <summary>UI language preference: "system" (follow Windows UI language), "zh" or "en".</summary>
+    public string Language { get; set; } = UiPreferenceValues.System;
+
+    /// <summary>UI theme preference: "system" (follow Windows app theme), "light" or "dark".</summary>
+    public string Theme { get; set; } = UiPreferenceValues.System;
     public List<AccountProfile> Profiles { get; set; } = new();
 }

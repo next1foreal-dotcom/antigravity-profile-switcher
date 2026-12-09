@@ -1,9 +1,10 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
-using System.Reflection;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 using AntigravitySwitcher.App.Interop;
 using AntigravitySwitcher.App.Services;
@@ -18,8 +19,6 @@ public partial class MainWindow : Window
     private readonly SwitcherEngine _engine;
     private readonly WindowsProcessController _processController;
     private readonly DispatcherTimer _pollTimer;
-    private readonly bool _isSelfScreenshotMode;
-    private readonly TaskCompletionSource _uiReadyTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private TrayIconService? _trayService;
     private string _logoDataUri = string.Empty;
@@ -27,17 +26,27 @@ public partial class MainWindow : Window
     private bool _isBusySwitching;
     private bool _isPolling;
 
-    private string _footerText = "Shared chat history active";
-    private string _footerColor = "#F5F5F7";
+    // Footer status as a translation key; null = the page's default line.
+    private StatusMessage? _status;
+    private string? _busyProfileId;
+    private bool _isDarkTheme = true;
+
+    // Virtual host that serves Assets/ (ui.html + bundled fonts) from the output folder.
+    // ".example" is reserved (RFC 2606), so it never collides with a real site or waits on DNS.
+    private const string AssetsHost = "appassets.example";
 
     private static readonly JsonSerializerOptions CamelCaseJson = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     };
 
-    public MainWindow(bool isSelfScreenshotMode = false)
+    /// <summary>Host-side strings (tray, balloon, title, error dialog) in the resolved UI language.</summary>
+    public HostStrings Strings => HostStrings.For(ResolvedLanguage);
+
+    private string ResolvedLanguage => UiLocalization.ResolveLanguage(_engine.Config.Language, CultureInfo.CurrentUICulture);
+
+    public MainWindow()
     {
-        _isSelfScreenshotMode = isSelfScreenshotMode;
         InitializeComponent();
 
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -50,9 +59,15 @@ public partial class MainWindow : Window
 
         _processController = new WindowsProcessController();
         _engine = new SwitcherEngine(configPath, profilesRoot, defaultExe, _processController);
+        Title = Strings.WindowTitle;
+        // First-paint guess only; the page's resolvedTheme takes over at uiReady.
+        _isDarkTheme = UiLocalization.ResolveHostDark(null, _engine.Config.Theme, IsWindowsAppsLightTheme());
+        ApplyHostTheme(_isDarkTheme);
 
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
+        StateChanged += OnWindowStateChanged;
+        ApplyResizeInset();
 
         _pollTimer = new DispatcherTimer
         {
@@ -65,15 +80,50 @@ public partial class MainWindow : Window
     {
         var hwnd = new WindowInteropHelper(this).Handle;
         DwmInterop.ApplyWindows11DarkRoundedFrame(hwnd);
+        DwmInterop.ApplyFrameTheme(hwnd, _isDarkTheme);
+        HwndSource.FromHwnd(hwnd)?.AddHook(WindowProc);
     }
+
+    // Borderless (WindowStyle=None) windows maximize over the whole monitor by default, hiding the
+    // taskbar and overhanging the edges. Clamp the maximized bounds to the monitor's work area.
+    private IntPtr WindowProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WindowInterop.WM_GETMINMAXINFO && WindowInterop.TryGetMonitorAreas(hwnd, out var monitor, out var work))
+            WindowInterop.WriteMaxPlacement(lParam, WindowGeometry.MaximizedPlacement(monitor, work));
+        return IntPtr.Zero; // let WPF still apply MinWidth/MinHeight to the same message
+    }
+
+    private void OnWindowStateChanged(object? sender, EventArgs e)
+    {
+        ApplyResizeInset();
+        PostWindowState();
+    }
+
+    // The WebView2 child HWND swallows mouse input, so the WindowChrome resize band is only reachable
+    // where the host window itself is exposed: keep a strip as wide as ResizeBorderThickness around the
+    // WebView while restored (it is painted in the page colour, so it reads as part of the page).
+    // Maximized windows cannot be resized, so the WebView fills the work area edge to edge.
+    private void ApplyResizeInset()
+    {
+        var band = System.Windows.Shell.WindowChrome.GetWindowChrome(this)?.ResizeBorderThickness ?? new Thickness(6);
+        RootGrid.Margin = WindowState == WindowState.Maximized ? new Thickness(0) : band;
+    }
+
+    private void PostWindowState()
+    {
+        if (!_isWebViewReady || WebView.CoreWebView2 == null)
+            return;
+        var maximized = WindowState == WindowState.Maximized ? "true" : "false";
+        WebView.CoreWebView2.PostWebMessageAsJson($"{{\"type\":\"windowState\",\"maximized\":{maximized}}}");
+    }
+
+    private void ToggleMaximize() =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         LoadLogoDataUri();
-        if (!_isSelfScreenshotMode)
-        {
-            InitializeTrayIcon();
-        }
+        InitializeTrayIcon();
         await InitializeWebViewAsync();
     }
 
@@ -96,9 +146,7 @@ public partial class MainWindow : Window
     private async Task InitializeWebViewAsync()
     {
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var cacheDir = _isSelfScreenshotMode
-            ? Path.Combine(Path.GetTempPath(), "AgSwitcher_Wv2Preview_" + Environment.ProcessId)
-            : Path.Combine(localAppData, "AntigravitySwitcher", "WebView2Cache");
+        var cacheDir = Path.Combine(localAppData, "AntigravitySwitcher", "WebView2Cache");
 
         Directory.CreateDirectory(cacheDir);
         var env = await CoreWebView2Environment.CreateAsync(null, cacheDir);
@@ -109,14 +157,47 @@ public partial class MainWindow : Window
         WebView.CoreWebView2.Settings.IsZoomControlEnabled = false;
         WebView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
 
-        var asm = Assembly.GetExecutingAssembly();
-        var resName = asm.GetManifestResourceNames()
-            .First(n => n.EndsWith("Assets.ui.html", StringComparison.OrdinalIgnoreCase));
-        using var stream = asm.GetManifestResourceStream(resName)!;
-        using var reader = new StreamReader(stream);
-        var html = await reader.ReadToEndAsync();
-        WebView.NavigateToString(html);
+        // Serve ui.html and its bundled fonts from <output>/Assets over a virtual https origin so
+        // @font-face can use relative URLs; nothing is fetched from the network.
+        var assetsDir = Path.Combine(AppContext.BaseDirectory, "Assets");
+        WebView.CoreWebView2.SetVirtualHostNameToFolderMapping(
+            AssetsHost, assetsDir, CoreWebView2HostResourceAccessKind.Deny);
+
+        // Hand the stored preferences to the page before its first paint (no language/theme flash).
+        var boot = JsonSerializer.Serialize(CurrentPreferences(), CamelCaseJson);
+        await WebView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync($"window.__AGS_BOOT = {boot};");
+
+        WebView.CoreWebView2.Navigate($"https://{AssetsHost}/ui.html");
     }
+
+    private UiPreferencesState CurrentPreferences() =>
+        new(_engine.Config.Language, _engine.Config.Theme, ResolvedLanguage);
+
+    private void ApplyHostTheme(bool dark)
+    {
+        _isDarkTheme = dark;
+        // Page floor of each joyboi look: blackboard #0A0A0A, whiteboard #F7F7F6.
+        Background = new SolidColorBrush(dark ? Color.FromRgb(0x0A, 0x0A, 0x0A) : Color.FromRgb(0xF7, 0xF7, 0xF6));
+        var hwnd = new WindowInteropHelper(this).Handle;
+        DwmInterop.ApplyFrameTheme(hwnd, dark);
+    }
+
+    private static bool IsWindowsAppsLightTheme()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            return key?.GetValue("AppsUseLightTheme") is int v && v == 1;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string? ReadResolvedTheme(JsonElement root) =>
+        root.TryGetProperty("resolvedTheme", out var rt) && rt.ValueKind == JsonValueKind.String ? rt.GetString() : null;
 
     private async void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
@@ -131,10 +212,11 @@ public partial class MainWindow : Window
             switch (action)
             {
                 case "uiReady":
+                    ApplyHostTheme(UiLocalization.ResolveHostDark(ReadResolvedTheme(root), _engine.Config.Theme, IsWindowsAppsLightTheme()));
                     _isWebViewReady = true;
+                    PostWindowState();
                     await RefreshDashboardAsync();
                     _pollTimer.Start();
-                    _uiReadyTcs.TrySetResult();
                     break;
 
                 case "dragWindow":
@@ -146,9 +228,28 @@ public partial class MainWindow : Window
                     WindowState = WindowState.Minimized;
                     break;
 
+                case "toggleMaximize":
+                    ToggleMaximize();
+                    break;
+
                 case "hideToTray":
                     Hide();
-                    _trayService?.ShowBalloon("Antigravity Switcher", "Running in System Tray. Right-click anytime to switch accounts.");
+                    _trayService?.ShowBalloon(Strings.TrayBalloonTitle, Strings.TrayBalloonText);
+                    break;
+
+                case "setPreferences":
+                    {
+                        string? lang = root.TryGetProperty("language", out var lg) ? lg.GetString() : _engine.Config.Language;
+                        string? theme = root.TryGetProperty("theme", out var th) ? th.GetString() : _engine.Config.Theme;
+                        // Writes the config only when the stored choice changed (a Windows light/dark flip
+                        // under Theme = "system" re-sends identical values and must not rewrite the file),
+                        // but always re-themes the host from the page's matchMedia result.
+                        _engine.SetUiPreferences(lang, theme);
+                        ApplyHostTheme(UiLocalization.ResolveHostDark(ReadResolvedTheme(root), _engine.Config.Theme, IsWindowsAppsLightTheme()));
+                        Title = Strings.WindowTitle;
+                        _trayService?.SetStrings(Strings);
+                        await RefreshDashboardAsync();
+                    }
                     break;
 
                 case "close":
@@ -157,7 +258,7 @@ public partial class MainWindow : Window
 
                 case "refresh":
                     _engine.ReloadProfilesFromDisk();
-                    SetFooter("Refreshed accounts & live token telemetry ✓", "#38BDF8");
+                    _status = StatusMessage.Refreshed();
                     await RefreshDashboardAsync();
                     break;
 
@@ -170,10 +271,10 @@ public partial class MainWindow : Window
                     if (root.TryGetProperty("id", out var stId) && stId.GetString() is string stopId)
                     {
                         var pName = _engine.Config.Profiles.FirstOrDefault(p => p.Id == stopId)?.DisplayName ?? stopId;
-                        SetFooter($"Closing {pName}...", "#F59E0B");
+                        _status = StatusMessage.Closing(pName);
                         await RefreshDashboardAsync();
                         await Task.Run(async () => await _engine.StopProfileAsync(stopId));
-                        SetFooter($"Closed {pName}.", "#94A3B8");
+                        _status = StatusMessage.Closed(pName);
                         await RefreshDashboardAsync();
                     }
                     break;
@@ -185,10 +286,10 @@ public partial class MainWindow : Window
                 case "reloginProfile":
                     if (root.TryGetProperty("id", out var rlId) && rlId.GetString() is string relogId)
                     {
-                        SetFooter("Resetting slot token & opening fresh Google Sign-In...", "#F59E0B");
+                        _status = StatusMessage.ResettingSignIn();
                         await RefreshDashboardAsync();
                         await Task.Run(async () => await _engine.ResetAndLaunchSignInAsync(relogId));
-                        SetFooter("Opened fresh window — sign in with your new Google account in browser!", "#10B981");
+                        _status = StatusMessage.SignInReopened();
                         await RefreshDashboardAsync();
                     }
                     break;
@@ -200,7 +301,7 @@ public partial class MainWindow : Window
                         var targetProfile = _engine.Config.Profiles.FirstOrDefault(p =>
                             string.Equals(p.Id, deleteId, StringComparison.OrdinalIgnoreCase));
 
-                        SetFooter(delDisk ? "Stopping processes & deleting folder..." : "Removing account from list...", "#F59E0B");
+                        _status = StatusMessage.Removing(delDisk);
                         await RefreshDashboardAsync();
 
                         await Task.Run(async () =>
@@ -212,18 +313,16 @@ public partial class MainWindow : Window
                             _engine.RemoveProfile(deleteId, delDisk);
                         });
 
-                        SetFooter(
-                            targetProfile?.IsDefaultProfile == true
-                                ? "Hid primary Windows profile from list (files kept)."
-                                : (delDisk ? "Removed account and deleted local login folder." : "Removed account from list (shared chats remain safe)."),
-                            "#94A3B8");
+                        _status = targetProfile?.IsDefaultProfile == true
+                            ? StatusMessage.HidPrimary()
+                            : StatusMessage.Removed(delDisk);
                         await RefreshDashboardAsync();
                     }
                     break;
 
                 case "restoreDefault":
                     await Task.Run(() => _engine.RestoreDefaultProfile());
-                    SetFooter("Restored primary Windows profile.", "#10B981");
+                    _status = StatusMessage.RestoredPrimary();
                     await RefreshDashboardAsync();
                     break;
 
@@ -240,7 +339,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            SetFooter($"Action error: {ex.Message}", "#FB7185");
+            _status = StatusMessage.ActionError(ex.Message);
             await RefreshDashboardAsync();
         }
     }
@@ -254,35 +353,39 @@ public partial class MainWindow : Window
         string subtitle = root.TryGetProperty("subtitle", out var sb) ? (sb.GetString()?.Trim() ?? string.Empty) : string.Empty;
         string tierOverride = root.TryGetProperty("tierOverride", out var tr) ? (tr.GetString()?.Trim() ?? string.Empty) : string.Empty;
         bool shareChats = !root.TryGetProperty("shareChats", out var sc) || sc.GetBoolean();
-        string accentHex = root.TryGetProperty("accentHex", out var ac) ? (ac.GetString() ?? "#38BDF8") : "#38BDF8";
+        // The page no longer picks an accent (avatar colour is derived from the account id);
+        // keep whatever the host already stores, and a neutral default for new slots.
+        string? accentHex = root.TryGetProperty("accentHex", out var ac) && ac.ValueKind == JsonValueKind.String
+            ? ac.GetString()
+            : null;
         bool openAndSignIn = root.TryGetProperty("openAndSignIn", out var os) && os.GetBoolean();
 
         if (string.IsNullOrWhiteSpace(editingId))
         {
-            var created = await Task.Run(() => _engine.AddProfile(name, subtitle, accentHex, shareChats));
+            var created = await Task.Run(() => _engine.AddProfile(name, subtitle, accentHex ?? "#6366F1", shareChats));
             _engine.UsageTracker.SetTierOverride(created.Id, tierOverride);
             if (openAndSignIn)
             {
                 await Task.Run(async () => await _engine.SwitchToProfileAsync(created.Id));
-                SetFooter($"Opened '{created.DisplayName}'! Click Sign In inside the new Antigravity window to connect Gmail.", "#F59E0B");
+                _status = StatusMessage.OpenedForSignIn(created.DisplayName);
             }
             else
             {
-                SetFooter($"Created account slot '{created.DisplayName}' ✓", "#10B981");
+                _status = StatusMessage.Created(created.DisplayName);
             }
         }
         else
         {
-            _engine.UpdateProfile(editingId, name, subtitle, accentHex);
-            _engine.UsageTracker.SetTierOverride(editingId, tierOverride);
             var existing = _engine.Config.Profiles.First(p => p.Id == editingId);
+            _engine.UpdateProfile(editingId, name, subtitle, accentHex ?? existing.AccentHex);
+            _engine.UsageTracker.SetTierOverride(editingId, tierOverride);
             if (!existing.IsDefaultProfile && _engine.IsSharedChatsEnabled(existing) != shareChats)
             {
-                SetFooter($"Updating Shared Chats link for '{name}'...", "#38BDF8");
+                _status = StatusMessage.UpdatingShare(name);
                 await RefreshDashboardAsync();
                 await Task.Run(async () => await _engine.SetSharedChatsAsync(editingId, shareChats));
             }
-            SetFooter($"Saved settings for '{name}' ✓", "#38BDF8");
+            _status = StatusMessage.Updated(name);
         }
 
         await RefreshDashboardAsync();
@@ -297,7 +400,11 @@ public partial class MainWindow : Window
         try
         {
             var profiles = _engine.Config.Profiles.ToList();
-            var payload = await Task.Run(() =>
+            var isBusy = _isBusySwitching;
+            var busyId = _busyProfileId;
+            var status = _status;
+            var prefs = CurrentPreferences();
+            var result = await Task.Run(() =>
             {
                 var runningMap = _engine.GetRunningPidsByProfileId();
                 var activeIds = runningMap.Where(kv => kv.Value.Count > 0).Select(kv => kv.Key).ToList();
@@ -307,80 +414,25 @@ public partial class MainWindow : Window
                 }
 
                 var usageSnap = _engine.UsageTracker.ComputeSnapshot(profiles);
-
-                int runningCount = profiles.Count(p => runningMap.TryGetValue(p.Id, out var pids) && pids.Count > 0);
-                var activeNames = profiles
-                    .Where(p => runningMap.TryGetValue(p.Id, out var pids) && pids.Count > 0)
-                    .Select(p => p.DisplayName)
-                    .ToList();
-
-                var accountDtos = profiles.Select(p =>
-                {
-                    runningMap.TryGetValue(p.Id, out var pids);
-                    bool isRunning = pids != null && pids.Count > 0;
-                    bool isAuth = _engine.IsAuthenticated(p);
-                    bool isShared = _engine.IsSharedChatsEnabled(p);
-                    var metrics = usageSnap.ByProfileId[p.Id];
-
-                    var baseSub = string.IsNullOrWhiteSpace(p.Subtitle)
-                        ? (p.IsDefaultProfile ? "Default Windows Profile" : $"Vault: {Path.GetFileName(p.RootPath)}")
-                        : p.Subtitle;
-
-                    var subLine = isRunning
-                        ? $"{baseSub}  •  PID {string.Join(", ", pids!)}"
-                        : baseSub;
-
-                    string resetLabel = FormatResetSpan(metrics.ResetIn);
-
-                    return new
-                    {
-                        id = p.Id,
-                        displayName = p.DisplayName,
-                        rawSubtitle = p.Subtitle,
-                        subtitleLine = subLine,
-                        initials = p.Initials,
-                        accentHex = p.AccentHex,
-                        rootPath = p.RootPath,
-                        isDefaultProfile = p.IsDefaultProfile,
-                        isRunning,
-                        isSoleActive = isRunning && runningCount == 1,
-                        isAuthenticated = isAuth,
-                        isSharedChats = isShared,
-                        tierBadge = metrics.TierBadge,
-                        tierOverride = _engine.UsageTracker.GetTierOverride(p.Id) ?? string.Empty,
-                        turns5h = metrics.Turns5h,
-                        steps5h = metrics.Steps5h,
-                        tokens5h = metrics.Tokens5h,
-                        tokens24h = metrics.Tokens24h,
-                        loadPercent5h = metrics.LoadPercent5h,
-                        resetLabel,
-                    };
-                }).ToList();
-
-                return new
-                {
-                    runningMap,
-                    dto = new
-                    {
-                        logoDataUri = _logoDataUri,
-                        activeNames,
-                        isBusy = _isBusySwitching,
-                        hideDefaultProfile = _engine.Config.HideDefaultProfile,
-                        activeContextTokens = usageSnap.ActiveContextTokens,
-                        contextBudgetPercent = usageSnap.ActiveContextBudgetPercent,
-                        activeCacheHitPercent = usageSnap.ActiveCacheHitPercent,
-                        totalTokens24h = usageSnap.TotalTokens24h,
-                        totalTurns24h = usageSnap.TotalTurns24h,
-                        footerText = _footerText,
-                        footerColor = _footerColor,
-                        accounts = accountDtos,
-                    }
-                };
+                var state = DashboardStateBuilder.Build(new DashboardInputs(
+                    Profiles: profiles,
+                    RunningPids: runningMap,
+                    Usage: usageSnap,
+                    IsAuthenticated: _engine.IsAuthenticated,
+                    IsSharedChats: _engine.IsSharedChatsEnabled,
+                    GetTierOverride: _engine.UsageTracker.GetTierOverride,
+                    LogoDataUri: _logoDataUri,
+                    IsBusy: isBusy,
+                    BusyProfileId: busyId,
+                    HideDefaultProfile: _engine.Config.HideDefaultProfile,
+                    Status: status,
+                    Preferences: prefs));
+                return (runningMap, state);
             });
 
-            _trayService?.UpdateMenu(profiles, payload.runningMap);
+            _trayService?.UpdateMenu(profiles, result.runningMap);
 
-            var envelope = JsonSerializer.Serialize(new { type = "state", payload = payload.dto }, CamelCaseJson);
+            var envelope = JsonSerializer.Serialize(new { type = "state", payload = result.state }, CamelCaseJson);
             WebView.CoreWebView2.PostWebMessageAsJson(envelope);
         }
         finally
@@ -401,9 +453,10 @@ public partial class MainWindow : Window
 
         bool wasAuth = _engine.IsAuthenticated(profile);
         _isBusySwitching = true;
+        _busyProfileId = profile.Id;
         try
         {
-            SetFooter($"Switching to {profile.DisplayName}...", "#38BDF8");
+            _status = StatusMessage.Switching(profile.DisplayName);
             await RefreshDashboardAsync();
 
             await Task.Run(async () => await _engine.SwitchToProfileAsync(profileId));
@@ -411,19 +464,18 @@ public partial class MainWindow : Window
             _engine.UsageTracker.SaveLedger();
             await Task.Delay(450);
 
-            SetFooter(
-                wasAuth
-                    ? $"Active account: {profile.DisplayName} ✓"
-                    : $"Opened '{profile.DisplayName}' — click Sign In inside Antigravity to connect your Gmail!",
-                wasAuth ? "#10B981" : "#F59E0B");
+            _status = wasAuth
+                ? StatusMessage.Active(profile.DisplayName)
+                : StatusMessage.OpenedForSignIn(profile.DisplayName);
         }
         catch (Exception ex)
         {
-            SetFooter($"Error: {ex.Message}", "#FB7185");
+            _status = StatusMessage.SwitchError(ex.Message);
         }
         finally
         {
             _isBusySwitching = false;
+            _busyProfileId = null;
             await RefreshDashboardAsync();
         }
     }
@@ -441,25 +493,10 @@ public partial class MainWindow : Window
                     onShowWindow: RestoreFromTray,
                     onSwitchToProfile: id => Dispatcher.InvokeAsync(async () => await ExecuteSwitchToProfileAsync(id)).Task.Unwrap(),
                     onExitApp: () => Dispatcher.Invoke(ExitApplication));
+                _trayService.SetStrings(Strings);
             }
         }
         catch { }
-    }
-
-    public async Task CaptureWebViewScreenshotAsync(string outputPath, bool openAddModal)
-    {
-        await _uiReadyTcs.Task;
-        await Task.Delay(650);
-
-        if (openAddModal)
-        {
-            WebView.CoreWebView2.PostWebMessageAsJson("{\"type\":\"openAddModal\"}");
-            await Task.Delay(400);
-        }
-
-        Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
-        using var fs = File.Create(outputPath);
-        await WebView.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, fs);
     }
 
     public void RestoreFromTray()
@@ -473,8 +510,6 @@ public partial class MainWindow : Window
         Focus();
     }
 
-    public void CloseForSelfTest() => ExitApplication();
-
     private void ExitApplication()
     {
         _pollTimer.Stop();
@@ -482,22 +517,5 @@ public partial class MainWindow : Window
         _trayService?.Dispose();
         _trayService = null;
         Application.Current.Shutdown();
-    }
-
-    private void SetFooter(string text, string hexColor)
-    {
-        _footerText = text;
-        _footerColor = hexColor;
-    }
-
-    private static string FormatResetSpan(TimeSpan? span)
-    {
-        if (!span.HasValue || span.Value <= TimeSpan.Zero)
-            return string.Empty;
-
-        var s = span.Value;
-        if (s.TotalHours >= 1)
-            return $"{(int)s.TotalHours}h {s.Minutes}m";
-        return $"{Math.Max(1, s.Minutes)}m";
     }
 }

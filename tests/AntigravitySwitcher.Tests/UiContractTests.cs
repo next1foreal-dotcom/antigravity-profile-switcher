@@ -1,0 +1,156 @@
+using System.Text.RegularExpressions;
+using AntigravitySwitcher.Core.Models;
+using Xunit;
+
+namespace AntigravitySwitcher.Tests;
+
+/// <summary>
+/// Static contract between Assets/ui.html and the WPF host: every action the page sends has a
+/// host case (and vice versa), every host status key has both translations, and the page loads
+/// no remote resources.
+/// </summary>
+public class UiContractTests
+{
+    private static readonly string RepoRoot = FindRepoRoot();
+    private static readonly string UiHtmlPath = Path.Combine(RepoRoot, "src", "AntigravitySwitcher.App", "Assets", "ui.html");
+    private static readonly string MainWindowPath = Path.Combine(RepoRoot, "src", "AntigravitySwitcher.App", "MainWindow.xaml.cs");
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "AntigravitySwitcher.sln")))
+            dir = dir.Parent;
+        return dir?.FullName ?? throw new InvalidOperationException("AntigravitySwitcher.sln not found above test output.");
+    }
+
+    private static HashSet<string> PageActions(string html) =>
+        Regex.Matches(html, @"sendCmd\(\s*['""](\w+)['""]").Select(m => m.Groups[1].Value).ToHashSet();
+
+    private static HashSet<string> HostCases(string cs) =>
+        Regex.Matches(cs, @"case\s+""(\w+)""\s*:").Select(m => m.Groups[1].Value).ToHashSet();
+
+    private static HashSet<string> I18nKeys(string html, string lang)
+    {
+        var m = Regex.Match(html, $@"/\*i18n:{lang}\*/(.*?)/\*end:{lang}\*/", RegexOptions.Singleline);
+        Assert.True(m.Success, $"I18N block for '{lang}' missing (expected /*i18n:{lang}*/ ... /*end:{lang}*/).");
+        return Regex.Matches(m.Groups[1].Value, @"(?<![\w.])(\w+)\s*:\s*""").Select(x => x.Groups[1].Value).ToHashSet();
+    }
+
+    [Fact]
+    public void EveryPageActionHasAHostCase_AndNoHostCaseIsOrphaned()
+    {
+        var page = PageActions(File.ReadAllText(UiHtmlPath));
+        var host = HostCases(File.ReadAllText(MainWindowPath));
+
+        Assert.Empty(page.Except(host));
+        Assert.Empty(host.Except(page));
+
+        var expected = new[]
+        {
+            "uiReady", "dragWindow", "minimize", "hideToTray", "close", "refresh", "switchProfile",
+            "stopProfile", "saveAccount", "reloginProfile", "deleteProfile", "restoreDefault",
+            "openVaultFolder", "setPreferences", "toggleMaximize",
+        };
+        Assert.Equal(expected.OrderBy(x => x), host.OrderBy(x => x));
+    }
+
+    [Fact]
+    public void BothLanguagesDefineTheSameKeys_IncludingEveryHostStatusKey()
+    {
+        var html = File.ReadAllText(UiHtmlPath);
+        var en = I18nKeys(html, "en");
+        var zh = I18nKeys(html, "zh");
+
+        Assert.Empty(en.Except(zh));
+        Assert.Empty(zh.Except(en));
+        Assert.Empty(StatusMessage.AllKeys.Except(en));
+    }
+
+    [Fact]
+    public void EveryKeyReferencedByThePageIsTranslated()
+    {
+        var html = File.ReadAllText(UiHtmlPath);
+        var en = I18nKeys(html, "en");
+
+        var referenced = new HashSet<string>();
+        foreach (Match m in Regex.Matches(html, @"data-i18n(?:-title|-ph)?=""(\w+)"""))
+            referenced.Add(m.Groups[1].Value);
+        foreach (Match m in Regex.Matches(html, @"\bt\(\s*""(\w+)"""))
+            referenced.Add(m.Groups[1].Value);
+
+        Assert.NotEmpty(referenced);
+        Assert.Empty(referenced.Except(en));
+    }
+
+    [Fact]
+    public void EditBranchOfSaveAccount_ReportsUpdated()
+    {
+        var host = File.ReadAllText(MainWindowPath);
+        int start = host.IndexOf("var existing = _engine.Config.Profiles.First", StringComparison.Ordinal);
+        int end = host.IndexOf("private async Task RefreshDashboardAsync", StringComparison.Ordinal);
+        Assert.True(start > 0 && end > start, "edit branch not found");
+        var edit = host[start..end];
+
+        Assert.Contains("StatusMessage.Updated(", edit);
+        Assert.DoesNotContain("StatusMessage.Saved(", edit);
+        Assert.DoesNotContain("StatusMessage.Created(", edit);
+    }
+
+    [Fact]
+    public void HostTheme_IsTakenFromThePageReport()
+    {
+        var host = File.ReadAllText(MainWindowPath);
+        // uiReady and setPreferences (incl. matchMedia-triggered ones) both resolve through the same rule.
+        Assert.True(Regex.Matches(host, @"UiLocalization\.ResolveHostDark\(").Count >= 2);
+    }
+
+    [Fact]
+    public void ReleaseBuildCarriesNoDebugCommandLineBackdoors()
+    {
+        var appPath = Path.Combine(RepoRoot, "src", "AntigravitySwitcher.App", "App.xaml.cs");
+        var sources = new[] { File.ReadAllText(appPath), File.ReadAllText(MainWindowPath), File.ReadAllText(UiHtmlPath) };
+        var banned = new[] { "--self-screenshot", "--open-add-modal", "Wv2Preview", "CapturePreviewAsync", "openAddModal", "SelfScreenshot", "SelfTest" };
+
+        foreach (var src in sources)
+            foreach (var token in banned)
+                Assert.DoesNotContain(token, src);
+    }
+
+    [Fact]
+    public void WindowCanBeMaximizedFromThePage_AndHostReportsTheStateBack()
+    {
+        var html = File.ReadAllText(UiHtmlPath);
+        var host = File.ReadAllText(MainWindowPath);
+        var en = I18nKeys(html, "en");
+
+        // Title-bar maximize/restore button: both tooltips/accessible names exist in both languages.
+        Assert.Contains("maximize", en);
+        Assert.Contains("restoreWindow", en);
+        Assert.Contains("ctxIdle", en);
+
+        // Host pushes the window state so the button icon follows Win+Up, snap and double-click.
+        // (the host writes the JSON inside a C# string, so the quotes there are escaped)
+        Assert.Contains("\\\"type\\\":\\\"windowState\\\"", host);
+        Assert.Contains("msg.type === \"windowState\"", html);
+
+        // Maximized bounds are clamped to the monitor work area (taskbar stays visible).
+        Assert.Contains("WM_GETMINMAXINFO", host);
+        Assert.Contains("WindowGeometry.MaximizedPlacement", host);
+    }
+
+    [Fact]
+    public void PageLoadsNoRemoteResources_AndBundledFontsExist()
+    {
+        var html = File.ReadAllText(UiHtmlPath);
+        Assert.DoesNotMatch(@"https?://", html);
+
+        var fontUrls = Regex.Matches(html, @"url\(\s*['""]?(fonts/[\w.\-]+\.woff2)").Select(m => m.Groups[1].Value).ToList();
+        Assert.NotEmpty(fontUrls);
+        var assets = Path.GetDirectoryName(UiHtmlPath)!;
+        foreach (var rel in fontUrls)
+            Assert.True(File.Exists(Path.Combine(assets, rel)), $"Missing bundled font {rel}");
+
+        Assert.True(File.Exists(Path.Combine(assets, "fonts", "OFL-Fraunces.txt")));
+        Assert.True(File.Exists(Path.Combine(assets, "fonts", "OFL-Geist.txt")));
+    }
+}
