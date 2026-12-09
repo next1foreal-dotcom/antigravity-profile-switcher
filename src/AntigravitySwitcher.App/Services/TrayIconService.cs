@@ -47,7 +47,9 @@ public sealed class TrayIconService : IDisposable
 
         _notifyIcon = new NotifyIcon
         {
-            Icon = new Icon(iconStream),
+            // Ask for the small-icon frame (24 px at 150%) so the tray shows the hand-tuned small master
+            // instead of the shell shrinking the 32/48 px frame.
+            Icon = new Icon(iconStream, SystemInformation.SmallIconSize),
             Text = _strings.TrayTooltip,
             ContextMenuStrip = _menu,
             Visible = true,

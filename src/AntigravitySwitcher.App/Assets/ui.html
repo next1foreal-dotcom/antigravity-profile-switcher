@@ -172,8 +172,9 @@ button:disabled{opacity:.4;cursor:default;transform:none!important;filter:none!i
 /* titlebar */
 .tb{height:46px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 8px 0 20px}
 .brand{display:flex;align-items:center;gap:9px;min-width:0}
-.brand img{width:18px;height:18px;border-radius:5px}
+.brand img{width:18px;height:18px;border-radius:4px}
 .brand img:not([src]){visibility:hidden}
+:root[data-theme="dark"] .brand img{box-shadow:0 0 0 1px rgba(255,255,255,.10)}
 .wordmark{font-family:var(--font-display);font-size:16px;font-weight:450;font-style:italic;letter-spacing:-.01em}
 .wm-sub{font-size:12px;color:var(--ink-3);margin-left:2px}
 .tb-r{display:flex;align-items:center;gap:2px}
