@@ -1,21 +1,30 @@
-# Antigravity Switcher
+# Antigravity Profile Switcher
+
+> A modified fork of [poachersbz/antigravity-switcher](https://github.com/poachersbz/antigravity-switcher), reworked to follow Google's stated policy: one account at a time, manual switching only, no automatic rotation, no account pooling, and no CDP/skin injection into Antigravity. See [Usage policy](#usage-policy).
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows 11](https://img.shields.io/badge/Platform-Windows%2011%20(x64)-0078D6.svg)]()
 [![.NET: 8.0](https://img.shields.io/badge/.NET-8.0-512BD4.svg)]()
 
-A native Windows 11 desktop app and System Tray manager for running and switching between multiple isolated **Google Antigravity** accounts—with optional **shared chat history & skills**, live **5-hour / 24-hour usage & cooldown tracking**, and one-click smart rotation.
+A native Windows 11 desktop app and System Tray manager for switching between multiple isolated **Google Antigravity** accounts—with optional **shared chat history & skills** and live **5-hour / 24-hour usage tracking**.
 
 ---
 
 ## Features
 
-- **One-Click Smart Rotation (`Switch to Next`)**: Gracefully closes the active Antigravity instance (and cleans up orphan sidecar processes), skips accounts currently on a 5-hour cooldown, and launches or focuses the next ready account.
-- **Side-by-Side Parallel Execution**: Launch multiple isolated Google Antigravity accounts simultaneously in separate windows whenever you want parallel workflows.
+- **Manual Per-Account Switching**: Pick the account you want and click `Switch`. The switcher gracefully closes the active Antigravity instance (and cleans up orphan sidecar processes), then launches or focuses the account you chose.
 - **Shared Chats & Skills Mode (Optional per Account)**: Uses native NTFS directory junctions to link `.gemini/antigravity`, `config`, and `skills` to your primary profile so you keep your conversation history, rules, and skills when switching accounts—while keeping OAuth tokens and browser sessions strictly isolated.
-- **Live Usage & Cooldown Tracker**: Monitors 5-hour and 24-hour token/turn usage, context budget, cache hit rate, plan badges (`Pro` / `Ultra`), and a 5-hour cooldown timer per account.
+- **Live Usage Tracker**: Monitors 5-hour and 24-hour token/turn usage, context budget, cache hit rate, and plan badges (`Pro` / `Ultra`) per account.
 - **Native Windows 11 UI + System Tray**: Custom dark acrylic/rounded DWM chrome, live process detection, and quick switching directly from the Windows System Tray.
 - **100% Non-Invasive**: Relies strictly on standard `--user-data-dir` and isolated `USERPROFILE` / `APPDATA` / `LOCALAPPDATA` environment variables. Never patches binaries, never touches internal SQLite databases, and never reads or parses OAuth token contents.
+
+---
+
+## Usage policy
+
+This tool is for manually switching between Google Antigravity accounts that you personally own. Only one account runs at a time: switching to an account closes the others first. You choose which account to open; it does not rotate accounts automatically, skip accounts that hit a usage limit, or pool accounts.
+
+Google has said publicly that signing in and out of multiple accounts you own is fine, but that tools offering account pooling are explicitly not allowed ([Rody Davis on X](https://x.com/rodydavis/status/2130545189320368373)). Please follow Google's terms when you use this tool.
 
 ---
 
@@ -37,8 +46,8 @@ Download the latest portable `.zip` from the [Releases](../../releases) page, ex
 ### Option 2: Build from Source
 
 ```powershell
-git clone https://github.com/poachersbz/antigravity-switcher.git
-cd antigravity-switcher
+git clone https://github.com/next1foreal-dotcom/antigravity-profile-switcher.git
+cd antigravity-profile-switcher
 
 # Run unit tests
 dotnet test
@@ -74,7 +83,7 @@ dotnet publish src/AntigravitySwitcher.App/AntigravitySwitcher.App.csproj `
 ```text
 AntigravitySwitcher.sln
 ├── src/
-│   ├── AntigravitySwitcher.Core/   # Profile discovery, rotation engine, usage tracker, junction linker
+│   ├── AntigravitySwitcher.Core/   # Profile discovery, switching engine, usage tracker, junction linker
 │   └── AntigravitySwitcher.App/    # WPF + WebView2 UI, Windows 11 DWM interop, WMI process controller, Tray
 ├── tests/
 │   └── AntigravitySwitcher.Tests/  # xUnit test suite (purely mocked IProcessController)

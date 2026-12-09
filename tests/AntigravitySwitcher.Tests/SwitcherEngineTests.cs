@@ -55,7 +55,7 @@ public class SwitcherEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task SwitchToNextAsync_ClosesRunningDefaultAndLaunchesAcc2()
+    public async Task SwitchToProfileAsync_ClosesRunningDefaultAndLaunchesChosenAccount()
     {
         var profilesDir = Path.Combine(_tempRoot, "Profiles");
         Directory.CreateDirectory(Path.Combine(profilesDir, "Acc2"));
@@ -65,18 +65,68 @@ public class SwitcherEngineTests : IDisposable
         fakeProc.Running.Add(new RunningInstanceInfo(1640, null, "\"C:\\Fake\\Antigravity.exe\" "));
 
         var engine = new SwitcherEngine(configPath, profilesDir, @"C:\Fake\Antigravity.exe", fakeProc);
+        var acc2 = engine.Config.Profiles.First(p => p.DisplayName == "Acc2");
 
-        var switchedTo = await engine.SwitchToNextAsync();
+        await engine.SwitchToProfileAsync(acc2.Id);
 
-        Assert.Equal("Acc2", switchedTo.DisplayName);
         Assert.Contains(1640, fakeProc.ClosedPids);
         Assert.Single(fakeProc.LaunchedProfileIds);
-        Assert.Equal(switchedTo.Id, fakeProc.LaunchedProfileIds[0]);
+        Assert.Equal(acc2.Id, fakeProc.LaunchedProfileIds[0]);
 
-        // Second switch rotates back to Default!
-        var switchedBack = await engine.SwitchToNextAsync();
-        Assert.True(switchedBack.IsDefaultProfile);
+        // Switching back by explicit id closes Acc2 and relaunches Default.
+        var acc2Pid = fakeProc.Running.Single().ProcessId;
+        await engine.SwitchToProfileAsync("default");
+        Assert.Contains(acc2Pid, fakeProc.ClosedPids);
+        Assert.Equal(2, fakeProc.LaunchedProfileIds.Count);
         Assert.Equal("default", fakeProc.LaunchedProfileIds[1]);
+    }
+
+    [Fact]
+    public async Task SwitchToProfileAsync_LeavesOnlyTargetRunning_WhenSeveralInstancesAreOpen()
+    {
+        var profilesDir = Path.Combine(_tempRoot, "Profiles");
+        Directory.CreateDirectory(Path.Combine(profilesDir, "Acc2"));
+        Directory.CreateDirectory(Path.Combine(profilesDir, "Acc3"));
+        var configPath = Path.Combine(_tempRoot, "config.json");
+
+        var fakeProc = new FakeProcessController();
+        var engine = new SwitcherEngine(configPath, profilesDir, @"C:\Fake\Antigravity.exe", fakeProc);
+        var acc2 = engine.Config.Profiles.First(p => p.DisplayName == "Acc2");
+        var acc3 = engine.Config.Profiles.First(p => p.DisplayName == "Acc3");
+
+        fakeProc.Running.Add(new RunningInstanceInfo(1640, null, "\"C:\\Fake\\Antigravity.exe\" "));
+        fakeProc.Running.Add(new RunningInstanceInfo(2001, acc2.UserDataDir, $"\"C:\\Fake\\Antigravity.exe\" --user-data-dir=\"{acc2.UserDataDir}\""));
+        fakeProc.Running.Add(new RunningInstanceInfo(3001, acc3.UserDataDir, $"\"C:\\Fake\\Antigravity.exe\" --user-data-dir=\"{acc3.UserDataDir}\""));
+
+        await engine.SwitchToProfileAsync(acc2.Id);
+
+        var survivor = Assert.Single(fakeProc.Running);
+        Assert.Equal(2001, survivor.ProcessId);
+        Assert.Contains(1640, fakeProc.ClosedPids);
+        Assert.Contains(3001, fakeProc.ClosedPids);
+        Assert.Contains(2001, fakeProc.FocusedPids);
+        Assert.Empty(fakeProc.LaunchedProfileIds);
+    }
+
+    [Fact]
+    public async Task ResetAndLaunchSignInAsync_ClosesOtherInstancesSoOnlyTheSignInWindowRuns()
+    {
+        var profilesDir = Path.Combine(_tempRoot, "Profiles");
+        Directory.CreateDirectory(Path.Combine(profilesDir, "Acc2"));
+        var configPath = Path.Combine(_tempRoot, "config.json");
+
+        var fakeProc = new FakeProcessController();
+        fakeProc.Running.Add(new RunningInstanceInfo(1640, null, "\"C:\\Fake\\Antigravity.exe\" "));
+
+        var engine = new SwitcherEngine(configPath, profilesDir, @"C:\Fake\Antigravity.exe", fakeProc);
+        var acc2 = engine.Config.Profiles.First(p => p.DisplayName == "Acc2");
+
+        await engine.ResetAndLaunchSignInAsync(acc2.Id);
+
+        Assert.Contains(1640, fakeProc.ClosedPids);
+        Assert.Equal(new[] { acc2.Id }, fakeProc.LaunchedProfileIds);
+        var survivor = Assert.Single(fakeProc.Running);
+        Assert.Contains(acc2.UserDataDir, survivor.CommandLine);
     }
 
     [Fact]
@@ -92,6 +142,18 @@ public class SwitcherEngineTests : IDisposable
         Assert.Equal(@"C:\AntigravityProfiles\Acc2\AppData\Roaming", spec.EnvironmentOverrides["APPDATA"]);
         Assert.Equal(@"C:\AntigravityProfiles\Acc2\AppData\Local", spec.EnvironmentOverrides["LOCALAPPDATA"]);
         Assert.Equal(4, spec.DirectoriesToEnsure.Count);
+    }
+
+    [Fact]
+    public void BuildLaunchSpec_NeverOpensRemoteDebuggingPort()
+    {
+        var defaultSpec = LaunchSpecBuilder.Build(AccountProfile.CreateDefault(), @"C:\App\Antigravity.exe");
+        var isolatedSpec = LaunchSpecBuilder.Build(
+            AccountProfile.CreateIsolated("acc2", "Acc2", "Work", "#38BDF8", @"C:\AntigravityProfiles\Acc2"),
+            @"C:\App\Antigravity.exe");
+
+        Assert.Equal(string.Empty, defaultSpec.Arguments);
+        Assert.DoesNotContain("remote-debugging", isolatedSpec.Arguments);
     }
 
     [Fact]

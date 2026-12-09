@@ -13,7 +13,6 @@ public sealed record AccountUsageMetrics(
     long OutputTokens5h,
     long Tokens24h,
     double LoadPercent5h,
-    bool IsOnCooldown,
     TimeSpan? ResetIn);
 
 public sealed record UsageSnapshot(
@@ -27,7 +26,6 @@ public sealed record UsageSnapshot(
 public sealed class UsageLedgerData
 {
     public List<ActiveSessionSpan> Intervals { get; set; } = new();
-    public Dictionary<string, DateTime> CooldownUntilUtc { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> TierOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
@@ -125,41 +123,6 @@ public sealed class AccountUsageTracker
         {
             SaveLedger(now);
         }
-    }
-
-    public void SetCooldown(string profileId, TimeSpan? duration, DateTime? nowUtcOverride = null)
-    {
-        var now = nowUtcOverride ?? DateTime.UtcNow;
-        if (duration.HasValue && duration.Value > TimeSpan.Zero)
-        {
-            _ledger.CooldownUntilUtc[profileId] = now.Add(duration.Value);
-        }
-        else
-        {
-            _ledger.CooldownUntilUtc.Remove(profileId);
-        }
-        SaveLedger(now);
-    }
-
-    public void ToggleCooldown5h(string profileId, DateTime? nowUtcOverride = null)
-    {
-        var now = nowUtcOverride ?? DateTime.UtcNow;
-        if (_ledger.CooldownUntilUtc.TryGetValue(profileId, out var until) && until > now)
-            SetCooldown(profileId, null, now);
-        else
-            SetCooldown(profileId, TimeSpan.FromHours(5), now);
-    }
-
-    public IReadOnlySet<string> GetActiveCooldownProfileIds(DateTime? nowUtcOverride = null)
-    {
-        var now = nowUtcOverride ?? DateTime.UtcNow;
-        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var kvp in _ledger.CooldownUntilUtc)
-        {
-            if (kvp.Value > now)
-                set.Add(kvp.Key);
-        }
-        return set;
     }
 
     public void SetTierOverride(string profileId, string tier)
@@ -310,22 +273,15 @@ public sealed class AccountUsageTracker
                 ? UltraSteps5hBudget
                 : ProSteps5hBudget;
 
-            bool isCooldown = _ledger.CooldownUntilUtc.TryGetValue(p.Id, out var cdUntil) && cdUntil > now;
             TimeSpan? resetIn = null;
-            if (isCooldown)
-            {
-                resetIn = cdUntil - now;
-            }
-            else if (acc.Oldest5hEventUtc.HasValue)
+            if (acc.Oldest5hEventUtc.HasValue)
             {
                 var windowEnd = acc.Oldest5hEventUtc.Value.AddHours(5);
                 if (windowEnd > now)
                     resetIn = windowEnd - now;
             }
 
-            double loadPct = isCooldown
-                ? 100.0
-                : Math.Min(99.0, Math.Round((acc.Steps5h / (double)stepBudget) * 100.0, 1));
+            double loadPct = Math.Min(99.0, Math.Round((acc.Steps5h / (double)stepBudget) * 100.0, 1));
 
             metricsMap[p.Id] = new AccountUsageMetrics(
                 ProfileId: p.Id,
@@ -336,7 +292,6 @@ public sealed class AccountUsageTracker
                 OutputTokens5h: acc.OutputTokens5h,
                 Tokens24h: acc.Tokens24h,
                 LoadPercent5h: loadPct,
-                IsOnCooldown: isCooldown,
                 ResetIn: resetIn);
         }
 

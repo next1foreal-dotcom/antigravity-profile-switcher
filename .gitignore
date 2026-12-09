@@ -35,3 +35,8 @@ docs/plans/
 switcher-config.json
 usage-ledger.json
 *.log
+
+# Local-only project memory and review records
+PROJECT_MEMORY.md
+PROJECT_MEMORY.zh-CN.md
+docs/reviews/

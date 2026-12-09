@@ -78,26 +78,55 @@ public class AccountUsageTrackerTests : IDisposable
     }
 
     [Fact]
-    public void CooldownToggle_SkipsExhaustedAccountsDuringChooseNextProfile()
+    public void LegacyLedgerWithCooldownField_LoadsAndKeepsIntervalsAndTierOverrides()
     {
+        // Ledger written by older builds, which persisted a per-account cooldown map.
+        File.WriteAllText(_ledgerPath, """
+        {
+          "Intervals": [
+            {
+              "ProfileId": "acc2",
+              "StartUtc": "2026-11-17T20:30:00Z",
+              "EndUtc": "2026-11-17T20:58:00Z"
+            }
+          ],
+          "CooldownUntilUtc": {
+            "acc2": "2026-11-18T02:00:00Z"
+          },
+          "TierOverrides": {
+            "acc2": "ULTRA"
+          }
+        }
+        """);
+
+        var logDir = Path.Combine(_fakeHome, ".gemini", "antigravity", "brain", "conv-1", ".system_generated", "logs");
+        Directory.CreateDirectory(logDir);
+        File.WriteAllLines(Path.Combine(logDir, "transcript.jsonl"), new[]
+        {
+            "{\"step_index\":0,\"type\":\"USER_INPUT\",\"created_at\":\"2026-11-17T20:40:00Z\"}",
+            "{\"step_index\":1,\"type\":\"PLANNER_RESPONSE\",\"created_at\":\"2026-11-17T20:40:10Z\",\"input_tokens\":1000,\"cache_read_tokens\":0,\"output_tokens\":200}",
+        });
+
         var profiles = new List<AccountProfile>
         {
-            new() { Id = "default", DisplayName = "GMN ultra", IsDefaultProfile = true },
+            new() { Id = "default", DisplayName = "Main", IsDefaultProfile = true },
             AccountProfile.CreateIsolated("acc2", "Acc2", "", "#38BDF8", Path.Combine(_tempRoot, "Acc2")),
-            AccountProfile.CreateIsolated("acc3", "Acc3", "", "#10B981", Path.Combine(_tempRoot, "Acc3")),
         };
+        var now = new DateTime(2026, 11, 17, 21, 0, 0, DateTimeKind.Utc);
 
-        var now = DateTime.UtcNow;
         var tracker = new AccountUsageTracker(_ledgerPath, _fakeHome);
-        tracker.SetCooldown("acc2", TimeSpan.FromHours(5), now);
 
-        var cooldownIds = tracker.GetActiveCooldownProfileIds(now);
-        Assert.Contains("acc2", cooldownIds);
+        // Data that sits next to the obsolete field must survive the load.
+        Assert.Equal("ULTRA", tracker.GetTierOverride("acc2"));
+        var snapshot = tracker.ComputeSnapshot(profiles, now);
+        Assert.Equal("ULTRA", snapshot.ByProfileId["acc2"].TierBadge);
+        Assert.Equal(1, snapshot.ByProfileId["acc2"].Steps5h);
+        Assert.Equal(0, snapshot.ByProfileId["default"].Steps5h);
 
-        var running = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "default" };
-        var next = SwitcherEngine.ChooseNextProfile(profiles, running, "default", cooldownIds);
-
-        // Skips acc2 (on cooldown) and picks acc3!
-        Assert.Equal("acc3", next.Id);
+        // Re-saving drops the obsolete field instead of carrying it forward.
+        tracker.SaveLedger(now);
+        var rewritten = File.ReadAllText(_ledgerPath);
+        Assert.DoesNotContain("CooldownUntilUtc", rewritten);
+        Assert.Contains("TierOverrides", rewritten);
     }
 }

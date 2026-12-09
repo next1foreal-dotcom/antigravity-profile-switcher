@@ -47,20 +47,4 @@ public class CommandLineParserTests
         Assert.Equal("work", CommandLineParser.MatchProfileId(
             "\"C:\\App\\Antigravity.exe\" --user-data-dir=\"C:\\AntigravityProfiles\\Work\\UserData\"", profiles));
     }
-
-    [Fact]
-    public void LaunchSpecBuilder_AddsRemoteDebuggingFlag_WhenSkinEnabled()
-    {
-        var defaultProfile = AccountProfile.CreateDefault();
-        var isolatedProfile = AccountProfile.CreateIsolated("work", "Work", "", "#38BDF8", @"C:\Profiles\Work");
-
-        var vanillaDefault = LaunchSpecBuilder.Build(defaultProfile, @"C:\App\Antigravity.exe", enableRemoteDebugging: false);
-        Assert.Equal(string.Empty, vanillaDefault.Arguments);
-
-        var skinDefault = LaunchSpecBuilder.Build(defaultProfile, @"C:\App\Antigravity.exe", enableRemoteDebugging: true);
-        Assert.Equal("--remote-debugging-port=0", skinDefault.Arguments);
-
-        var skinIsolated = LaunchSpecBuilder.Build(isolatedProfile, @"C:\App\Antigravity.exe", enableRemoteDebugging: true);
-        Assert.Equal("--user-data-dir=\"C:\\Profiles\\Work\\UserData\" --remote-debugging-port=0", skinIsolated.Arguments);
-    }
 }

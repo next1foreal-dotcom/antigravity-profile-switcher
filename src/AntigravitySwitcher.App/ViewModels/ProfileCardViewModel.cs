@@ -43,16 +43,6 @@ public sealed class ProfileCardViewModel
         ? "Switch to this slot and sign in with your Google account in browser"
         : "Close other accounts & switch to this account";
 
-    public string AlongsideButtonText => IsRunning
-        ? "Focus"
-        : (!IsAuthenticated ? "Sign In +" : "Open +");
-
-    public string AlongsideTooltip => IsRunning
-        ? "Bring this running Antigravity window to front"
-        : (!IsAuthenticated
-            ? "Open alongside current window so you can sign in to Google right now"
-            : "Open side-by-side without closing other windows");
-
     public static ProfileCardViewModel FromModel(
         AccountProfile model,
         IReadOnlyList<int>? pids,

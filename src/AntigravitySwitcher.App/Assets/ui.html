@@ -223,13 +223,6 @@
     box-shadow: 0 0 9px rgba(50, 215, 75, 0.65);
   }
 
-  .btn-hero-switch {
-    height: 38px;
-    padding: 0 17px;
-    font-size: 13px;
-    flex-shrink: 0;
-  }
-
   /* Compact Inline Metrics Row */
   .metrics-strip {
     margin-top: 13px;
@@ -321,9 +314,6 @@
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.065) 100%);
     border-color: rgba(255, 255, 255, 0.23);
   }
-  .acc-row.paused-row {
-    opacity: 0.72;
-  }
 
   .row-main {
     display: flex;
@@ -357,9 +347,6 @@
     border-radius: 50%;
     background: var(--green);
     border: 2px solid #16181D;
-  }
-  .monogram-dot.paused {
-    background: var(--amber);
   }
 
   .row-body {
@@ -607,10 +594,6 @@
         <span class="title-text">Antigravity Accounts</span>
       </div>
       <div class="title-actions">
-        <button id="btnSkinToggle" class="btn btn-subtle" style="display:none;" onclick="sendCmd('toggleSkin')" title="Toggle AGY Claude Style skin for launched Antigravity windows">
-          <span id="skinDot" class="dot" style="width:6px; height:6px;"></span>
-          <span id="skinLabel">Skin</span>
-        </button>
         <button class="btn btn-subtle" onclick="sendCmd('refresh')">Refresh</button>
         <button class="btn btn-subtle" onclick="sendCmd('hideToTray')" title="Minimize to System Tray">Tray</button>
         <button class="win-btn" onclick="sendCmd('minimize')" title="Minimize">
@@ -632,11 +615,6 @@
             <span id="sessionName">No window open</span>
           </div>
         </div>
-
-        <button id="btnHeroSwitch" class="btn btn-primary btn-hero-switch" onclick="sendCmd('switchNext')">
-          <span id="heroBtnLabel">Switch account</span>
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"/></svg>
-        </button>
       </div>
 
       <div class="metrics-strip">
@@ -809,12 +787,6 @@
       sName.textContent = "No window open";
     }
 
-    const heroBtn = document.getElementById("btnHeroSwitch");
-    heroBtn.disabled = !!s.isBusy;
-    document.getElementById("heroBtnLabel").textContent = s.isBusy
-      ? "Switching..."
-      : `Switch to ${s.nextAccountName || "next"}`;
-
     // Telemetry strip
     const ctxPct = Math.max(0, s.contextBudgetPercent || 0);
     document.getElementById("ctxPct").textContent = `${ctxPct.toFixed(0)}%`;
@@ -827,23 +799,13 @@
     document.getElementById("turns24h").textContent = `${s.totalTurns24h || 0} prompts · ${(s.activeCacheHitPercent || 0).toFixed(0)}% cached`;
 
     const total = s.accounts.length;
-    const ready = s.accounts.filter(a => a.isAuthenticated && !a.isOnCooldown).length;
+    const ready = s.accounts.filter(a => a.isAuthenticated).length;
     const ultra = s.accounts.filter(a => a.tierBadge === "ULTRA").length;
     document.getElementById("poolVal").textContent = `${ready} of ${total} ready`;
     document.getElementById("poolSub").textContent = `${ultra} Ultra, ${total - ultra} Pro`;
 
     document.getElementById("accountsHeading").textContent = `Accounts (${total})`;
     document.getElementById("btnRestoreDefault").style.display = s.hideDefaultProfile ? "inline" : "none";
-
-    const skinBtn = document.getElementById("btnSkinToggle");
-    if (s.skinAvailable) {
-      skinBtn.style.display = "inline-flex";
-      document.getElementById("skinDot").className = s.skinEnabled ? "dot live" : "dot";
-      document.getElementById("skinLabel").textContent = s.skinEnabled ? "Skin: On" : "Skin: Off";
-    } else {
-      skinBtn.style.display = "none";
-    }
-
     if (s.footerText) {
       document.getElementById("footerStatus").textContent = s.footerText;
     }
@@ -860,24 +822,20 @@
       let tagHtml = "";
       if (!a.isAuthenticated) {
         tagHtml = `<span class="status-tag">Not signed in</span>`;
-      } else if (a.isOnCooldown) {
-        tagHtml = `<span class="status-tag err">Limit · ${esc(a.resetLabel || "5h")}</span>`;
       }
 
       const dotHtml = a.isRunning
         ? `<span class="monogram-dot"></span>`
-        : (a.isOnCooldown ? `<span class="monogram-dot paused"></span>` : "");
+        : "";
 
-      // Usage display: show bar when active in 5h or paused; quiet single line when 0 calls in 5h
+      // Usage display: show bar when active in 5h; quiet single line when 0 calls in 5h
       let usageHtml = "";
       const pct = Math.min(100, Math.max(0, a.loadPercent5h || 0));
-      if (a.isOnCooldown || a.steps5h > 0 || a.turns5h > 0) {
-        const barCls = a.isOnCooldown ? "track-fill crit" : (pct >= 80 ? "track-fill warn" : "track-fill");
-        const width = a.isOnCooldown ? 100 : Math.max(4, pct);
+      if (a.steps5h > 0 || a.turns5h > 0) {
+        const barCls = pct >= 80 ? "track-fill warn" : "track-fill";
+        const width = Math.max(4, pct);
         const leftTxt = `${a.turns5h} prompts · ${a.steps5h} calls · ${fmtTok(a.tokens5h)} tok in 5h`;
-        const rightTxt = a.isOnCooldown
-          ? `Paused · ${a.resetLabel || "5h"} left`
-          : `${pct.toFixed(0)}%${a.resetLabel ? " · resets " + a.resetLabel : ""}`;
+        const rightTxt = `${pct.toFixed(0)}%${a.resetLabel ? " · resets " + a.resetLabel : ""}`;
         usageHtml = `
           <div class="row-usage">
             <div class="row-usage-labels">
@@ -895,17 +853,15 @@
 
       let primaryAction = "";
       if (!a.isAuthenticated) {
-        primaryAction = `<button class="btn btn-primary" style="height:28px; padding:0 12px; font-size:12px;" onclick="sendCmd('alongsideProfile', { id: '${esc(a.id)}' })">Sign in</button>`;
+        primaryAction = `<button class="btn btn-primary" style="height:28px; padding:0 12px; font-size:12px;" onclick="sendCmd('switchProfile', { id: '${esc(a.id)}' })">Sign in</button>`;
       } else if (a.isSoleActive) {
         primaryAction = `<span class="active-label">Active</span>`;
       } else {
         primaryAction = `<button class="btn" style="height:28px; padding:0 12px; font-size:12px;" onclick="sendCmd('switchProfile', { id: '${esc(a.id)}' })">Switch</button>`;
       }
 
-      const secondaryLabel = a.isRunning ? "Focus" : "Open";
-
       return `
-        <div class="acc-row glass ${a.isRunning ? "active-row" : ""} ${a.isOnCooldown ? "paused-row" : ""}">
+        <div class="acc-row glass ${a.isRunning ? "active-row" : ""}">
           <div class="row-main">
             <div class="monogram">
               ${esc(a.initials)}
@@ -923,7 +879,6 @@
 
             <div class="row-controls">
               ${primaryAction}
-              <button class="btn btn-subtle" style="height:28px;" onclick="sendCmd('alongsideProfile', { id: '${esc(a.id)}' })">${secondaryLabel}</button>
               <button class="btn btn-subtle icon-btn menu-trigger" style="width:28px; height:28px;" onclick="openRowMenu(event, '${esc(a.id)}')" title="More actions">
                 <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>
               </button>
@@ -941,9 +896,6 @@
 
     const menu = document.getElementById("rowMenu");
     let items = `
-      <button class="pop-item" onclick="closeMenu(); sendCmd('toggleCooldown', { id: '${esc(a.id)}' })">
-        <span>${a.isOnCooldown ? "Resume rotation (clear limit)" : "Mark 5h limit reached"}</span>
-      </button>
       <button class="pop-item" onclick="closeMenu(); openEditSheet('${esc(a.id)}')">
         <span>Edit account…</span>
       </button>

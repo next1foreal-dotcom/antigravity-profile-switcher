@@ -27,8 +27,6 @@ public partial class MainWindow : Window
     private bool _isBusySwitching;
     private bool _isPolling;
 
-    private string _switchTitle = "Switch account";
-    private string _switchSubtitle = string.Empty;
     private string _footerText = "Shared chat history active";
     private string _footerColor = "#F5F5F7";
 
@@ -163,47 +161,9 @@ public partial class MainWindow : Window
                     await RefreshDashboardAsync();
                     break;
 
-                case "toggleSkin":
-                    if (_engine.IsSkinAvailable)
-                    {
-                        bool nextSkinState = !_engine.IsSkinEnabled;
-                        _engine.SetSkinEnabled(nextSkinState);
-                        SetFooter(
-                            nextSkinState
-                                ? "AGY Claude Style skin enabled — newly launched windows will open with skin ✓"
-                                : "Skin disabled — newly launched windows will open in vanilla mode",
-                            nextSkinState ? "#32D74B" : "#94A3B8");
-                        await RefreshDashboardAsync();
-                    }
-                    break;
-
-                case "switchNext":
-                    await ExecuteSwitchNextAsync();
-                    break;
-
                 case "switchProfile":
                     if (root.TryGetProperty("id", out var swId) && swId.GetString() is string targetId)
                         await ExecuteSwitchToProfileAsync(targetId);
-                    break;
-
-                case "alongsideProfile":
-                    if (root.TryGetProperty("id", out var alId) && alId.GetString() is string alongId)
-                        await ExecuteAlongsideAsync(alongId);
-                    break;
-
-                case "toggleCooldown":
-                    if (root.TryGetProperty("id", out var cdId) && cdId.GetString() is string cooldownId)
-                    {
-                        _engine.UsageTracker.ToggleCooldown5h(cooldownId);
-                        var isNowCd = _engine.UsageTracker.GetActiveCooldownProfileIds().Contains(cooldownId);
-                        var pName = _engine.Config.Profiles.FirstOrDefault(p => p.Id == cooldownId)?.DisplayName ?? cooldownId;
-                        SetFooter(
-                            isNowCd
-                                ? $"Marked '{pName}' as Quota Limit Hit (5h cooldown — auto-skipped during Switch)"
-                                : $"Cleared cooldown for '{pName}' — back in active rotation ✓",
-                            isNowCd ? "#F59E0B" : "#10B981");
-                        await RefreshDashboardAsync();
-                    }
                     break;
 
                 case "stopProfile":
@@ -227,7 +187,7 @@ public partial class MainWindow : Window
                     {
                         SetFooter("Resetting slot token & opening fresh Google Sign-In...", "#F59E0B");
                         await RefreshDashboardAsync();
-                        await Task.Run(async () => await _engine.ResetAndLaunchSignInAsync(relogId, launchAlongside: true));
+                        await Task.Run(async () => await _engine.ResetAndLaunchSignInAsync(relogId));
                         SetFooter("Opened fresh window — sign in with your new Google account in browser!", "#10B981");
                         await RefreshDashboardAsync();
                     }
@@ -303,7 +263,7 @@ public partial class MainWindow : Window
             _engine.UsageTracker.SetTierOverride(created.Id, tierOverride);
             if (openAndSignIn)
             {
-                await Task.Run(() => _engine.LaunchOrFocusAlongside(created.Id));
+                await Task.Run(async () => await _engine.SwitchToProfileAsync(created.Id));
                 SetFooter($"Opened '{created.DisplayName}'! Click Sign In inside the new Antigravity window to connect Gmail.", "#F59E0B");
             }
             else
@@ -347,11 +307,6 @@ public partial class MainWindow : Window
                 }
 
                 var usageSnap = _engine.UsageTracker.ComputeSnapshot(profiles);
-                var cooldownIds = _engine.UsageTracker.GetActiveCooldownProfileIds();
-                var runningSet = new HashSet<string>(activeIds, StringComparer.OrdinalIgnoreCase);
-                AccountProfile? nextProfile = profiles.Count > 0
-                    ? SwitcherEngine.ChooseNextProfile(profiles, runningSet, _engine.Config.LastActiveProfileId, cooldownIds)
-                    : null;
 
                 int runningCount = profiles.Count(p => runningMap.TryGetValue(p.Id, out var pids) && pids.Count > 0);
                 var activeNames = profiles
@@ -398,38 +353,19 @@ public partial class MainWindow : Window
                         tokens5h = metrics.Tokens5h,
                         tokens24h = metrics.Tokens24h,
                         loadPercent5h = metrics.LoadPercent5h,
-                        isOnCooldown = metrics.IsOnCooldown,
                         resetLabel,
                     };
                 }).ToList();
 
-                string swTitle = _isBusySwitching ? _switchTitle : "Switch to Next Ready Account";
-                string nextName = nextProfile?.DisplayName ?? "none";
-                string nextInitials = nextProfile?.Initials ?? "--";
-                string swSub = _isBusySwitching
-                    ? _switchSubtitle
-                    : (nextProfile == null
-                        ? "Add an account to start switching"
-                        : (activeNames.Count > 0
-                            ? $"Closes active session & continues chats in  →  {nextName}"
-                            : $"Launches  →  {nextName}"));
-
                 return new
                 {
                     runningMap,
-                    nextProfile,
                     dto = new
                     {
                         logoDataUri = _logoDataUri,
                         activeNames,
                         isBusy = _isBusySwitching,
                         hideDefaultProfile = _engine.Config.HideDefaultProfile,
-                        skinAvailable = _engine.IsSkinAvailable,
-                        skinEnabled = _engine.IsSkinEnabled,
-                        nextAccountName = nextName,
-                        switchTitle = swTitle,
-                        switchSubtitle = swSub,
-                        nextBadge = $"{nextInitials} →",
                         activeContextTokens = usageSnap.ActiveContextTokens,
                         contextBudgetPercent = usageSnap.ActiveContextBudgetPercent,
                         activeCacheHitPercent = usageSnap.ActiveCacheHitPercent,
@@ -442,7 +378,7 @@ public partial class MainWindow : Window
                 };
             });
 
-            _trayService?.UpdateMenu(profiles, payload.runningMap, payload.nextProfile?.DisplayName ?? "None");
+            _trayService?.UpdateMenu(profiles, payload.runningMap);
 
             var envelope = JsonSerializer.Serialize(new { type = "state", payload = payload.dto }, CamelCaseJson);
             WebView.CoreWebView2.PostWebMessageAsJson(envelope);
@@ -450,39 +386,6 @@ public partial class MainWindow : Window
         finally
         {
             _isPolling = false;
-        }
-    }
-
-    private async Task ExecuteSwitchNextAsync()
-    {
-        if (_isBusySwitching)
-            return;
-
-        _isBusySwitching = true;
-        try
-        {
-            var nextPreview = await Task.Run(() => _engine.PeekNextProfile());
-            _switchTitle = $"Switching to {nextPreview.DisplayName}...";
-            _switchSubtitle = "Closing current Antigravity session safely...";
-            SetFooter($"Closing current session & switching to {nextPreview.DisplayName}...", "#38BDF8");
-            await RefreshDashboardAsync();
-
-            var target = await Task.Run(async () => await _engine.SwitchToNextAsync());
-            _engine.UsageTracker.RecordActiveHeartbeat(new[] { target.Id });
-            _engine.UsageTracker.SaveLedger();
-            await Task.Delay(450);
-
-            SetFooter($"Active account switched to {target.DisplayName} ✓", "#10B981");
-            _trayService?.ShowBalloon("Antigravity Switched", $"Now running: {target.DisplayName}");
-        }
-        catch (Exception ex)
-        {
-            SetFooter($"Switch failed: {ex.Message}", "#FB7185");
-        }
-        finally
-        {
-            _isBusySwitching = false;
-            await RefreshDashboardAsync();
         }
     }
 
@@ -500,8 +403,6 @@ public partial class MainWindow : Window
         _isBusySwitching = true;
         try
         {
-            _switchTitle = $"Switching to {profile.DisplayName}...";
-            _switchSubtitle = "Closing other sessions & launching selected account...";
             SetFooter($"Switching to {profile.DisplayName}...", "#38BDF8");
             await RefreshDashboardAsync();
 
@@ -527,26 +428,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task ExecuteAlongsideAsync(string profileId)
-    {
-        var profile = _engine.Config.Profiles.FirstOrDefault(p => p.Id == profileId);
-        if (profile == null)
-            return;
-
-        bool wasAuth = _engine.IsAuthenticated(profile);
-        await Task.Run(() => _engine.LaunchOrFocusAlongside(profileId));
-        _engine.UsageTracker.RecordActiveHeartbeat(new[] { profile.Id });
-        _engine.UsageTracker.SaveLedger();
-
-        SetFooter(
-            wasAuth
-                ? $"Opened / focused {profile.DisplayName} alongside active sessions ✓"
-                : $"Opened '{profile.DisplayName}' alongside! Complete Google Sign-In in the new window.",
-            wasAuth ? "#38BDF8" : "#F59E0B");
-        await Task.Delay(400);
-        await RefreshDashboardAsync();
-    }
-
     private void InitializeTrayIcon()
     {
         try
@@ -558,7 +439,6 @@ public partial class MainWindow : Window
                 _trayService = new TrayIconService(
                     streamInfo.Stream,
                     onShowWindow: RestoreFromTray,
-                    onSwitchNext: () => Dispatcher.InvokeAsync(async () => await ExecuteSwitchNextAsync()).Task.Unwrap(),
                     onSwitchToProfile: id => Dispatcher.InvokeAsync(async () => await ExecuteSwitchToProfileAsync(id)).Task.Unwrap(),
                     onExitApp: () => Dispatcher.Invoke(ExitApplication));
             }

@@ -50,4 +50,43 @@ public class ProfileDiscoveryTests : IDisposable
         File.WriteAllText(Path.Combine(fakeDefaultHome, ".gemini", "antigravity", "installation_id"), "id-123");
         Assert.True(svc.IsProfileAuthenticated(config.Profiles[0], fakeDefaultHome));
     }
+
+    [Fact]
+    public void LegacyConfigWithSkinFields_LoadsAndKeepsSettings()
+    {
+        var profilesDir = Path.Combine(_tempRoot, "Profiles");
+        Directory.CreateDirectory(profilesDir);
+        var configPath = Path.Combine(_tempRoot, "switcher-config.json");
+
+        // Config written by older builds, which persisted skin settings.
+        File.WriteAllText(configPath, """
+        {
+          "ProfilesRootDir": "",
+          "AntigravityExePath": "C:\\Legacy\\Antigravity.exe",
+          "LastActiveProfileId": "default",
+          "MinimizeToTrayOnClose": true,
+          "HideDefaultProfile": true,
+          "EnableSkin": false,
+          "SkinWatcherPath": "C:\\Legacy\\agy-claude-style-watcher.exe",
+          "IgnoredProfilePaths": [],
+          "Profiles": []
+        }
+        """);
+
+        var svc = new ProfileDiscoveryService();
+        var config = svc.LoadOrInitialize(configPath, profilesDir, @"C:\Fake\Antigravity.exe");
+
+        // Settings next to the obsolete fields must survive the load.
+        Assert.Equal(@"C:\Legacy\Antigravity.exe", config.AntigravityExePath);
+        Assert.True(config.MinimizeToTrayOnClose);
+        Assert.True(config.HideDefaultProfile);
+        Assert.DoesNotContain(config.Profiles, p => p.IsDefaultProfile);
+
+        // Re-saving drops the obsolete fields instead of carrying them forward.
+        svc.Save(configPath, config);
+        var rewritten = File.ReadAllText(configPath);
+        Assert.DoesNotContain("EnableSkin", rewritten);
+        Assert.DoesNotContain("SkinWatcherPath", rewritten);
+        Assert.Contains("HideDefaultProfile", rewritten);
+    }
 }

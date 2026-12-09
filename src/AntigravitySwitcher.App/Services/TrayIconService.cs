@@ -10,19 +10,16 @@ public sealed class TrayIconService : IDisposable
     private readonly NotifyIcon _notifyIcon;
     private readonly ContextMenuStrip _menu;
     private readonly Action _onShowWindow;
-    private readonly Func<Task> _onSwitchNext;
     private readonly Func<string, Task> _onSwitchToProfile;
     private readonly Action _onExitApp;
 
     public TrayIconService(
         Stream iconStream,
         Action onShowWindow,
-        Func<Task> onSwitchNext,
         Func<string, Task> onSwitchToProfile,
         Action onExitApp)
     {
         _onShowWindow = onShowWindow;
-        _onSwitchNext = onSwitchNext;
         _onSwitchToProfile = onSwitchToProfile;
         _onExitApp = onExitApp;
 
@@ -48,21 +45,9 @@ public sealed class TrayIconService : IDisposable
 
     public void UpdateMenu(
         IReadOnlyList<AccountProfile> profiles,
-        IReadOnlyDictionary<string, List<int>> runningPids,
-        string nextProfileName)
+        IReadOnlyDictionary<string, List<int>> runningPids)
     {
         _menu.Items.Clear();
-
-        var switchNextItem = new ToolStripMenuItem($"⚡ Switch Next  →  {nextProfileName}")
-        {
-            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
-            ForeColor = Color.FromArgb(56, 189, 248),
-            Padding = new Padding(6, 4, 6, 4),
-        };
-        switchNextItem.Click += async (_, _) => await _onSwitchNext();
-        _menu.Items.Add(switchNextItem);
-
-        _menu.Items.Add(new ToolStripSeparator());
 
         foreach (var profile in profiles)
         {

@@ -38,31 +38,6 @@ public sealed class SwitcherEngine
 
     public bool IsSharedChatsEnabled(AccountProfile profile) => _linker.IsSharedModeEnabled(profile);
 
-    public string? GetDetectedSkinWatcherPath()
-    {
-        if (!string.IsNullOrWhiteSpace(Config.SkinWatcherPath) && File.Exists(Config.SkinWatcherPath))
-            return Config.SkinWatcherPath;
-
-        var defaultWatcher = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "agy-claude-style",
-            "agy-claude-style-watcher.exe");
-
-        return File.Exists(defaultWatcher) ? defaultWatcher : null;
-    }
-
-    public bool IsSkinAvailable => !string.IsNullOrWhiteSpace(GetDetectedSkinWatcherPath());
-
-    public bool IsSkinEnabled => IsSkinAvailable && (Config.EnableSkin ?? true);
-
-    public void SetSkinEnabled(bool enabled)
-    {
-        Config.EnableSkin = enabled;
-        _discovery.Save(_configFilePath, Config);
-    }
-
-    private string? GetActiveSkinWatcherPath() => IsSkinEnabled ? GetDetectedSkinWatcherPath() : null;
-
     public async Task SetSharedChatsAsync(string profileId, bool enabled, CancellationToken ct = default)
     {
         var profile = Config.Profiles.FirstOrDefault(p =>
@@ -81,7 +56,7 @@ public sealed class SwitcherEngine
             _linker.DisableSharedMode(profile);
     }
 
-    public async Task ResetAndLaunchSignInAsync(string profileId, bool launchAlongside = true, CancellationToken ct = default)
+    public async Task ResetAndLaunchSignInAsync(string profileId, CancellationToken ct = default)
     {
         var profile = Config.Profiles.FirstOrDefault(p =>
             string.Equals(p.Id, profileId, StringComparison.OrdinalIgnoreCase))
@@ -90,10 +65,7 @@ public sealed class SwitcherEngine
         await StopProfileAsync(profile.Id, ct);
         _linker.ResetProfileLogin(profile);
 
-        if (launchAlongside)
-            LaunchOrFocusAlongside(profile.Id);
-        else
-            await SwitchToProfileAsync(profile.Id, ct);
+        await SwitchToProfileAsync(profile.Id, ct);
     }
 
     public IReadOnlyDictionary<string, List<int>> GetRunningPidsByProfileId()
@@ -112,73 +84,6 @@ public sealed class SwitcherEngine
             list.Add(pid);
         }
         return map;
-    }
-
-    public AccountProfile PeekNextProfile()
-    {
-        var runningMap = GetRunningPidsByProfileId();
-        var runningIds = new HashSet<string>(runningMap.Keys, StringComparer.OrdinalIgnoreCase);
-        var cooldownIds = UsageTracker.GetActiveCooldownProfileIds();
-        return ChooseNextProfile(Config.Profiles, runningIds, Config.LastActiveProfileId, cooldownIds);
-    }
-
-    public static AccountProfile ChooseNextProfile(
-        IReadOnlyList<AccountProfile> profiles,
-        IReadOnlySet<string> runningProfileIds,
-        string? lastActiveProfileId,
-        IReadOnlySet<string>? cooldownProfileIds = null)
-    {
-        if (profiles.Count == 0)
-            throw new InvalidOperationException("No profiles configured.");
-
-        if (profiles.Count == 1)
-            return profiles[0];
-
-        int anchorIdx = -1;
-        if (!string.IsNullOrWhiteSpace(lastActiveProfileId) && runningProfileIds.Contains(lastActiveProfileId))
-        {
-            anchorIdx = FindIndex(profiles, lastActiveProfileId);
-        }
-
-        if (anchorIdx < 0 && runningProfileIds.Count > 0)
-        {
-            for (int i = 0; i < profiles.Count; i++)
-            {
-                if (runningProfileIds.Contains(profiles[i].Id))
-                {
-                    anchorIdx = i;
-                    break;
-                }
-            }
-        }
-
-        if (anchorIdx < 0 && !string.IsNullOrWhiteSpace(lastActiveProfileId))
-        {
-            anchorIdx = FindIndex(profiles, lastActiveProfileId);
-        }
-
-        if (anchorIdx < 0)
-            anchorIdx = 0;
-
-        // Prefer next account that is NOT on cooldown
-        if (cooldownProfileIds != null && cooldownProfileIds.Count > 0)
-        {
-            for (int offset = 1; offset <= profiles.Count; offset++)
-            {
-                var candidate = profiles[(anchorIdx + offset) % profiles.Count];
-                if (!cooldownProfileIds.Contains(candidate.Id))
-                    return candidate;
-            }
-        }
-
-        return profiles[(anchorIdx + 1) % profiles.Count];
-    }
-
-    public async Task<AccountProfile> SwitchToNextAsync(CancellationToken ct = default)
-    {
-        var next = PeekNextProfile();
-        await SwitchToProfileAsync(next.Id, ct);
-        return next;
     }
 
     public async Task SwitchToProfileAsync(string targetProfileId, CancellationToken ct = default)
@@ -217,27 +122,7 @@ public sealed class SwitcherEngine
         }
         else
         {
-            _processController.LaunchProfile(target, Config.AntigravityExePath, GetActiveSkinWatcherPath());
-        }
-
-        Config.LastActiveProfileId = target.Id;
-        _discovery.Save(_configFilePath, Config);
-    }
-
-    public void LaunchOrFocusAlongside(string profileId)
-    {
-        var target = Config.Profiles.FirstOrDefault(p =>
-            string.Equals(p.Id, profileId, StringComparison.OrdinalIgnoreCase))
-            ?? throw new ArgumentException($"Profile '{profileId}' not found.");
-
-        var running = GetRunningPidsByProfileId();
-        if (running.TryGetValue(target.Id, out var pids) && pids.Count > 0)
-        {
-            _processController.FocusInstance(pids[0]);
-        }
-        else
-        {
-            _processController.LaunchProfile(target, Config.AntigravityExePath, GetActiveSkinWatcherPath());
+            _processController.LaunchProfile(target, Config.AntigravityExePath);
         }
 
         Config.LastActiveProfileId = target.Id;
@@ -386,16 +271,6 @@ public sealed class SwitcherEngine
             Config.LastActiveProfileId = Config.Profiles.FirstOrDefault()?.Id;
 
         _discovery.Save(_configFilePath, Config);
-    }
-
-    private static int FindIndex(IReadOnlyList<AccountProfile> profiles, string id)
-    {
-        for (int i = 0; i < profiles.Count; i++)
-        {
-            if (string.Equals(profiles[i].Id, id, StringComparison.OrdinalIgnoreCase))
-                return i;
-        }
-        return -1;
     }
 
     private static string SanitizeFolderName(string name)

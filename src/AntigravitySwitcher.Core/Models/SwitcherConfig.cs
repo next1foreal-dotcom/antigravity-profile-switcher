@@ -19,8 +19,6 @@ public sealed class SwitcherConfig
     public string? LastActiveProfileId { get; set; }
     public bool MinimizeToTrayOnClose { get; set; } = false;
     public bool HideDefaultProfile { get; set; } = false;
-    public bool? EnableSkin { get; set; }
-    public string SkinWatcherPath { get; set; } = string.Empty;
     public List<string> IgnoredProfilePaths { get; set; } = new();
     public List<AccountProfile> Profiles { get; set; } = new();
 }
