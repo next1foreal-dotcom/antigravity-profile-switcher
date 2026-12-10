@@ -26,5 +26,8 @@ public sealed class SwitcherConfig
 
     /// <summary>UI theme preference: "system" (follow Windows app theme), "light" or "dark".</summary>
     public string Theme { get; set; } = UiPreferenceValues.System;
+
+    /// <summary>Privacy mode: account names, e-mails and notes are masked everywhere the app shows them.</summary>
+    public bool PrivacyMode { get; set; } = false;
     public List<AccountProfile> Profiles { get; set; } = new();
 }

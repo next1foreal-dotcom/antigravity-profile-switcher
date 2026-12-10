@@ -49,7 +49,7 @@ public class UiContractTests
         {
             "uiReady", "dragWindow", "minimize", "hideToTray", "close", "refresh", "switchProfile",
             "stopProfile", "saveAccount", "reloginProfile", "deleteProfile", "restoreDefault",
-            "openVaultFolder", "setPreferences", "toggleMaximize", "reportLayout",
+            "openVaultFolder", "setPreferences", "toggleMaximize", "reportLayout", "setPrivacy", "revealAccount",
         };
         Assert.Equal(expected.OrderBy(x => x), host.OrderBy(x => x));
     }
@@ -87,7 +87,7 @@ public class UiContractTests
     {
         var host = File.ReadAllText(MainWindowPath);
         int start = host.IndexOf("var existing = _engine.Config.Profiles.First", StringComparison.Ordinal);
-        int end = host.IndexOf("private async Task RefreshDashboardAsync", StringComparison.Ordinal);
+        int end = host.IndexOf("Task RefreshDashboardAsync()", StringComparison.Ordinal);
         Assert.True(start > 0 && end > start, "edit branch not found");
         var edit = host[start..end];
 
@@ -210,5 +210,50 @@ public class UiContractTests
 
         Assert.True(File.Exists(Path.Combine(assets, "fonts", "OFL-Fraunces.txt")));
         Assert.True(File.Exists(Path.Combine(assets, "fonts", "OFL-Geist.txt")));
+    }
+
+    [Fact]
+    public void PrivacyToggle_IsAnAccessibleTitleBarButton_InBothLanguages()
+    {
+        var html = File.ReadAllText(UiHtmlPath);
+        Assert.Matches(@"<button id=""btnPrivacy""[^>]*aria-pressed=", html);
+        Assert.Contains("privacy", I18nKeys(html, "zh"));
+        Assert.Contains("privacy", I18nKeys(html, "en"));
+        Assert.Contains("隐私模式（隐藏账号）", html);
+        Assert.Contains("Privacy mode (hide accounts)", html);
+        Assert.Contains("sendCmd(\"setPrivacy\"", html);
+    }
+
+    [Fact]
+    public void Page_NeverRendersVaultPaths_AndColoursAvatarsFromTheHostSeed()
+    {
+        var html = File.ReadAllText(UiHtmlPath);
+        Assert.DoesNotContain("rootPath", html);
+        Assert.Contains("avatarSeed", html);
+    }
+
+    [Fact]
+    public void EditInPrivacyMode_FetchesRealValuesOnDemand_IntoMaskedInputs()
+    {
+        var html = File.ReadAllText(UiHtmlPath);
+        var cs = File.ReadAllText(MainWindowPath);
+        Assert.Contains("sendCmd(\"revealAccount\"", html);
+        Assert.Contains("\"accountDetail\"", html);
+        Assert.Contains("type = \"accountDetail\"", cs);
+        Assert.Contains("-webkit-text-security", html);
+    }
+
+    [Fact]
+    public void Host_ResolvesAliasedIds_ForEveryIdCarryingCommand()
+    {
+        var cs = File.ReadAllText(MainWindowPath);
+        // Every id the page sends back is read through ReadProfileId, which maps privacy aliases to real ids:
+        // no handler reads "id" / "editingId" itself, and each id-carrying action goes through the helper.
+        Assert.DoesNotMatch(@"TryGetProperty\(\s*""(id|editingId)""", cs);
+        Assert.Matches(@"ReadProfileId\(root, ""editingId""\)", cs);
+        Assert.True(Regex.Matches(cs, @"ReadProfileId\(root, ""id""\)").Count >= 4, "switch/stop/relogin/delete must resolve ids");
+        // reveal resolves the alias inside RevealDetail, which also refuses to answer while privacy is off
+        Assert.Contains("PrivacyMask.RevealDetail(ReadString(root, \"id\"), _engine.Config.Profiles, PrivacyOn)", cs);
+        Assert.Contains("PrivacyMask.ResolveId", cs);
     }
 }

@@ -26,6 +26,7 @@ public sealed record StatusMessage(string Key, IReadOnlyDictionary<string, strin
         "st_updatingShare", "st_updated",
         "st_switching", "st_active",
         "st_switchError", "st_actionError",
+        "st_nameIsMask",
     };
 
     private static StatusMessage Of(string key, string tone, params (string Name, string Value)[] args) =>
@@ -48,5 +49,7 @@ public sealed record StatusMessage(string Key, IReadOnlyDictionary<string, strin
     public static StatusMessage Switching(string name) => Of("st_switching", ToneBusy, ("n", name));
     public static StatusMessage Active(string name) => Of("st_active", ToneOk, ("n", name));
     public static StatusMessage SwitchError(string detail) => Of("st_switchError", ToneError, ("msg", detail));
+    // Add-account refused: the typed name is a mask (privacy mode), which must never become an account's name.
+    public static StatusMessage NameIsMask() => Of("st_nameIsMask", ToneError);
     public static StatusMessage ActionError(string detail) => Of("st_actionError", ToneError, ("msg", detail));
 }

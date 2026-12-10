@@ -49,6 +49,17 @@ public sealed class SwitcherEngine
         return true;
     }
 
+    /// <summary>Stores the privacy-mode switch. Returns false (and does not touch the file) when nothing changed.</summary>
+    public bool SetPrivacyMode(bool enabled)
+    {
+        if (Config.PrivacyMode == enabled)
+            return false;
+
+        Config.PrivacyMode = enabled;
+        _discovery.Save(_configFilePath, Config);
+        return true;
+    }
+
     public bool IsAuthenticated(AccountProfile profile) => _discovery.IsProfileAuthenticated(profile);
 
     public bool IsSharedChatsEnabled(AccountProfile profile) => _linker.IsSharedModeEnabled(profile);
@@ -169,6 +180,9 @@ public sealed class SwitcherEngine
         var cleanName = displayName.Trim();
         if (string.IsNullOrWhiteSpace(cleanName))
             throw new ArgumentException("Account name is required.");
+        // The name becomes the id and the vault folder; a privacy-mode mask must never be stored as one.
+        if (PrivacyMask.IsMaskLike(cleanName))
+            throw new MaskedNameException();
 
         var id = ProfileDiscoveryService.Slugify(cleanName, Config.Profiles.Select(p => p.Id));
         var safeFolder = SanitizeFolderName(cleanName);

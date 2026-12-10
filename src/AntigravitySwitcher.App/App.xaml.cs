@@ -40,8 +40,19 @@ public partial class App : Application
                 title = Core.Services.HostStrings.English.ErrorDialogTitle;
             }
 
+            string message;
+            try
+            {
+                // Exception text can carry a vault path (= the account e-mail); mask it in privacy mode.
+                message = (MainWindow as MainWindow)?.MaskForDisplay(args.Exception.Message) ?? args.Exception.Message;
+            }
+            catch
+            {
+                message = args.Exception.Message;
+            }
+
             MessageBox.Show(
-                args.Exception.Message,
+                message,
                 title,
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);

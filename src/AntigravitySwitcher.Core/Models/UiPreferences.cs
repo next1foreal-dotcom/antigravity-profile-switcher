@@ -23,4 +23,4 @@ public static class UiPreferenceValues
 }
 
 /// <summary>Preferences as sent to the page: stored choices plus the language the host resolved.</summary>
-public sealed record UiPreferencesState(string Language, string Theme, string ResolvedLanguage);
+public sealed record UiPreferencesState(string Language, string Theme, string ResolvedLanguage, bool PrivacyMode = false);

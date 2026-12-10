@@ -16,6 +16,8 @@
       : (b.resolvedLanguage || ((navigator.language || "en").toLowerCase().indexOf("zh") === 0 ? "zh" : "en"));
     document.documentElement.dataset.theme = th;
     document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+    // Privacy on at start: blur identity text until the host's masked state has arrived (see priv-pending).
+    if (b.privacyMode === true) document.documentElement.classList.add("priv-pending");
   })();
 </script>
 <style>
@@ -153,6 +155,11 @@ button:disabled{opacity:.4;cursor:default;transform:none!important;filter:none!i
 .dd-opt.active,.dd-opt:hover{background:var(--fill)}
 .dd-opt[aria-selected="true"]::after{content:"";width:8px;height:4px;border:solid var(--ink);border-width:0 0 1.6px 1.6px;transform:translateY(-2px) rotate(-45deg)}
 .f-input::placeholder{color:var(--ink-3)}
+/* privacy mode: name / note inputs hold the real values but draw them as dots until "Show" is pressed */
+.f-input.obscured{-webkit-text-security:disc}
+.f-labrow{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.f-labrow .f-label{margin-bottom:6px}
+.link.f-reveal{height:22px;margin:12px 0 6px;padding:0 8px;font-size:11.5px}
 .f-grid{display:grid;grid-template-columns:1.4fr 1fr;gap:10px}
 .f-check{display:flex;align-items:center;gap:10px;margin-top:16px;font-size:13px;color:var(--ink);cursor:pointer}
 .f-check input{appearance:none;-webkit-appearance:none;margin:0;width:18px;height:18px;border-radius:6px;flex:none;display:grid;place-items:center;cursor:pointer;
@@ -186,6 +193,10 @@ button:disabled{opacity:.4;cursor:default;transform:none!important;filter:none!i
 .lang:hover{background:var(--fill)}
 .lang .on{color:var(--ink);font-weight:600} .lang .sl{color:var(--ink-3)}
 .tb-gap{width:10px}
+/* privacy toggle: pressed reads like the selected half of the language switch (ink + fill), no new colour */
+.ib[aria-pressed="true"]{color:var(--ink);background:var(--fill)}
+/* between turning privacy on and the host's masked state arriving, identity text is blurred, never shown */
+html.priv-pending :is(.masthead,.hero-meta,.r-name,.r-meta,.av,.status,#rowMenu,#delTitle,#sheetAddEdit .f-input){filter:blur(6px)}
 
 /* hero / masthead */
 .hero{flex:none;padding:14px 28px 26px;width:100%;max-width:var(--content-max);margin:0 auto}
@@ -305,6 +316,7 @@ button:disabled{opacity:.4;cursor:default;transform:none!important;filter:none!i
     <div class="tb-r">
       <button id="btnLang" class="lang" data-i18n-title="language"><span data-l="zh">中</span><span class="sl" aria-hidden="true">/</span><span data-l="en">EN</span></button>
       <button id="btnTheme" class="ib"></button>
+      <button id="btnPrivacy" class="ib" aria-pressed="false" data-i18n-title="privacy"></button>
       <span class="tb-gap"></span>
       <button class="ib" data-icon="refresh" data-i18n-title="refresh" onclick="sendCmd('refresh')"></button>
       <button class="ib" data-icon="tray" data-i18n-title="trayTip" onclick="sendCmd('hideToTray')"></button>
@@ -361,8 +373,10 @@ button:disabled{opacity:.4;cursor:default;transform:none!important;filter:none!i
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
     <div id="sheetTitle" class="sheet-title"></div>
     <div id="sheetDesc" class="sheet-desc" data-i18n="sheetDesc"></div>
-    <label class="f-label" for="inpName" data-i18n="fName"></label>
+    <div class="f-labrow"><label class="f-label" for="inpName" data-i18n="fName"></label>
+      <button type="button" id="btnReveal" class="link f-reveal" aria-pressed="false" aria-controls="inpName inpSub" style="display:none"></button></div>
     <input id="inpName" class="f-input" type="text" data-i18n-ph="fNamePh" maxlength="40" />
+    <div id="nameIdHint" class="f-hint" data-i18n="fNameIdHint" style="display:none"></div>
     <div class="f-grid">
       <div><label class="f-label" for="inpSub" data-i18n="fSub"></label>
         <input id="inpSub" class="f-input" type="text" data-i18n-ph="fSubPh" maxlength="80" /></div>
@@ -413,6 +427,7 @@ const I18N = {
   en: /*i18n:en*/{
     accounts: "Accounts", add: "Add account", addFirst: "Add your first account",
     language: "Switch language", theme: "Theme", themeSystem: "System", themeLight: "Light", themeDark: "Dark",
+    privacy: "Privacy mode (hide accounts)", showValue: "Show", hideValue: "Hide",
     refresh: "Refresh", trayTip: "Minimize to system tray", minimize: "Minimize", maximize: "Maximize", restoreWindow: "Restore", close: "Close", more: "More actions",
     currentSession: "Current session", nowRunning: "Now running", noWindow: "No window open",
     noWindowHint: "Pick an account below to open Antigravity.",
@@ -437,7 +452,8 @@ const I18N = {
     estimate: "Estimated", estimateTip: "Usage and limits are estimated from Antigravity's logs on this PC; not Google's official quota.",
     win5h: "5 hours", win7d: "7 days", winTip: "{s} of ~{l} model calls in {w} (estimate)",
     stRunning: "Running", stIdle: "Idle", stNear: "Near limit", stLimit: "At est. limit",
-    cancel: "Cancel", save: "Save", openSignIn: "Open & sign in", errName: "Enter an account name.",
+    cancel: "Cancel", save: "Save", openSignIn: "Open & sign in", errName: "Enter an account name.", errMasked: "That is a masked name. Type the real name.",
+    fNameIdHint: "Privacy mode is on: the name you type becomes this account's identifier and is shown masked afterwards.",
     delTitle: "Remove {n}?", hideTitle: "Hide {n}?",
     delDesc: "Shared chats in your primary profile will not be touched. Leave the box unchecked to keep the local folder and only remove it from this list.",
     hideDesc: "Removes the primary Windows profile from this list without touching C:\\Users or shared chats. You can restore it anytime from the footer.",
@@ -454,11 +470,13 @@ const I18N = {
     st_openedForSignIn: "Opened {n}. Click Sign in inside Antigravity.", st_created: "Added {n}",
     st_updatingShare: "Updating shared chats for {n}…", st_updated: "Updated {n}",
     st_switching: "Switching to {n}…", st_active: "Active account: {n}",
-    st_switchError: "Switch failed: {msg}", st_actionError: "Something went wrong: {msg}"
+    st_switchError: "Switch failed: {msg}", st_actionError: "Something went wrong: {msg}",
+    st_nameIsMask: "Not added: the name is a masked name. Type the real name."
   }/*end:en*/,
   zh: /*i18n:zh*/{
     accounts: "账号", add: "添加账号", addFirst: "添加第一个账号",
     language: "切换语言", theme: "主题", themeSystem: "跟随系统", themeLight: "浅色", themeDark: "深色",
+    privacy: "隐私模式（隐藏账号）", showValue: "显示", hideValue: "隐藏",
     refresh: "刷新", trayTip: "最小化到系统托盘", minimize: "最小化", maximize: "最大化", restoreWindow: "向下还原", close: "关闭", more: "更多操作",
     currentSession: "当前会话", nowRunning: "正在运行", noWindow: "没有打开的窗口",
     noWindowHint: "在下方选一个账号打开 Antigravity。",
@@ -483,7 +501,8 @@ const I18N = {
     estimate: "估算", estimateTip: "用量和上限基于本机 Antigravity 日志估算，非 Google 官方额度。",
     win5h: "5 小时", win7d: "近 7 天", winTip: "{w}内 {s} / 约 {l} 次调用（估算）",
     stRunning: "运行中", stIdle: "空闲", stNear: "接近上限", stLimit: "已达估算上限",
-    cancel: "取消", save: "保存", openSignIn: "打开并登录", errName: "请输入账号名称。",
+    cancel: "取消", save: "保存", openSignIn: "打开并登录", errName: "请输入账号名称。", errMasked: "这是打码后的名称，请输入真实名称。",
+    fNameIdHint: "隐私模式已开启：名称会成为账号标识，保存后列表中显示为打码。",
     delTitle: "移除 {n}？", hideTitle: "隐藏 {n}？",
     delDesc: "主账号里的共享聊天不受影响。不勾选则保留本地文件夹，只从列表中移除。",
     hideDesc: "只把 Windows 主配置从列表中移除，不动 C:\\Users 和共享聊天。随时可在底栏恢复。",
@@ -500,7 +519,8 @@ const I18N = {
     st_openedForSignIn: "已打开 {n}，请在 Antigravity 内点击登录。", st_created: "已添加 {n}",
     st_updatingShare: "正在更新 {n} 的共享聊天…", st_updated: "已更新 {n}",
     st_switching: "正在切换到 {n}…", st_active: "当前账号：{n}",
-    st_switchError: "切换失败：{msg}", st_actionError: "操作出错：{msg}"
+    st_switchError: "切换失败：{msg}", st_actionError: "操作出错：{msg}",
+    st_nameIsMask: "未添加：名称是打码形态，请输入真实名称。"
   }/*end:zh*/
 };
 
@@ -516,6 +536,8 @@ const ICON = {
   sun: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.6v1.3M8 13.1v1.3M1.6 8h1.3M13.1 8h1.3M3.5 3.5l.9.9M11.6 11.6l.9.9M3.5 12.5l.9-.9M11.6 4.4l.9-.9"/></svg>',
   moon: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M13.2 10.1A5.6 5.6 0 0 1 5.9 2.8a5.6 5.6 0 1 0 7.3 7.3Z"/></svg>',
   system: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="5.6"/><path d="M8 2.4v11.2A5.6 5.6 0 0 0 8 2.4Z" fill="currentColor"/></svg>',
+  eye: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.6 8s2.4-4.6 6.4-4.6S14.4 8 14.4 8 12 12.6 8 12.6 1.6 8 1.6 8Z"/><circle cx="8" cy="8" r="2"/></svg>',
+  eyeOff: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.1 3.7A6.3 6.3 0 0 1 8 3.4c4 0 6.4 4.6 6.4 4.6a11 11 0 0 1-1.7 2.2M10.2 11.9a5.8 5.8 0 0 1-2.2.7C4 12.6 1.6 8 1.6 8a11.4 11.4 0 0 1 2.6-3.1"/><path d="M6.6 6.6a2 2 0 0 0 2.8 2.8M2.4 2.4l11.2 11.2"/></svg>',
   plus: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>',
   more: '<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>'
 };
@@ -559,8 +581,30 @@ function applyPrefs() {
   tb.innerHTML = ICON[prefs.theme === "light" ? "sun" : prefs.theme === "dark" ? "moon" : "system"];
   tb.title = t("theme") + ": " + t(themeKey);
   tb.setAttribute("aria-label", tb.title);
+  applyPrivacyButton();
   if (typeof ddSyncLabel === "function" && document.getElementById("inpTier")) { ddSyncLabel(); syncLimitPlaceholders(); }
   if (state) render(state);
+}
+/* ===== privacy mode: the host owns the switch and sends names already masked; the page only reflects it ===== */
+let privacyOn = !!(boot && boot.privacyMode);
+// What the user last asked for (boot value, then each click). While it is "on", only a state built with
+// privacy on may lift the blur; a stale plaintext state keeps it.
+let privacyIntent = privacyOn;
+function applyPrivacyButton() {
+  const b = document.getElementById("btnPrivacy");
+  b.innerHTML = ICON[privacyOn ? "eyeOff" : "eye"];
+  b.setAttribute("aria-pressed", String(privacyOn));
+  b.title = t("privacy"); b.setAttribute("aria-label", b.title);
+}
+function togglePrivacy() {
+  const next = !privacyOn;
+  closeSheets(); closeMenu();
+  // the closed row menu still carries the previous state's ids (= e-mail slugs when privacy was off)
+  document.getElementById("rowMenu").innerHTML = "";
+  // Until the host's masked state arrives, the plaintext on screen is blurred (see html.priv-pending).
+  privacyIntent = next;
+  document.documentElement.classList.toggle("priv-pending", next);
+  sendCmd("setPrivacy", { enabled: next });
 }
 function cycleTheme() { prefs.theme = { system: "light", light: "dark", dark: "system" }[prefs.theme] || "system"; applyPrefs(); persistPrefs(); }
 function toggleLang() { prefs.language = lang() === "zh" ? "en" : "zh"; applyPrefs(); persistPrefs(); }
@@ -590,15 +634,14 @@ function noteOf(a) {
   const note = a.rawSubtitle.trim();
   return note.toLowerCase() === String(a.displayName || "").trim().toLowerCase() ? "" : note;
 }
-/* Stable identity colour per account: FNV-1a hash of the id onto the five avatar stops; when two
+/* Stable identity colour per account: FNV-1a hash of the id (computed by the host) onto the five avatar stops; when two
    listed accounts land on the same stop, the later one probes to the next free stop. */
 const AV_STOPS = 5;
 function avatarSlots(accounts) {
   const used = new Set(), map = {};
   for (const a of accounts) {
-    let h = 2166136261;
-    for (const ch of String(a.id)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; }
-    let slot = h % AV_STOPS;
+    // avatarSeed is the host's FNV-1a of the real id, so colours stay put while ids are aliased in privacy mode
+    let slot = (Number(a.avatarSeed) >>> 0) % AV_STOPS;
     for (let i = 0; i < AV_STOPS && used.has(slot); i++) slot = (slot + 1) % AV_STOPS;
     used.add(slot); map[a.id] = slot;
   }
@@ -657,6 +700,16 @@ function renderStatus(s) {
 function render(s) {
   requestAnimationFrame(reportLayout);
   state = s;
+  const priv = !!(s.prefs && s.prefs.privacyMode);
+  if (priv !== privacyOn) { privacyOn = priv; applyPrivacyButton(); }
+  if (priv || !privacyIntent) document.documentElement.classList.remove("priv-pending");
+  if (priv) {
+    // The row menu may hold ids from an earlier plaintext state; drop it unless it is open with aliases only.
+    const m = document.getElementById("rowMenu");
+    if (!m.classList.contains("open") || [...m.querySelectorAll("[data-id]")].some(b => !b.dataset.id.startsWith("p-"))) {
+      m.classList.remove("open"); m.innerHTML = "";
+    }
+  }
   const logo = document.getElementById("logo");
   if (s.logoDataUri && logo.getAttribute("src") !== s.logoDataUri) logo.src = s.logoDataUri;
 
@@ -774,8 +827,26 @@ function openRowMenu(btn, id) {
 }
 function closeMenu() { document.getElementById("rowMenu").classList.remove("open"); }
 function showErr(msg) { const e = document.getElementById("sheetErr"); e.textContent = msg; e.style.display = msg ? "block" : "none"; }
+/* Name / note inputs in privacy mode: dots by default, "Show" reveals them while the sheet is open. */
+let revealPending = false;
+function setObscured(on, showToggle = privacyOn) {
+  for (const id of ["inpName", "inpSub"]) document.getElementById(id).classList.toggle("obscured", on);
+  const r = document.getElementById("btnReveal");
+  r.style.display = showToggle ? "inline-flex" : "none";
+  r.textContent = t(on ? "showValue" : "hideValue");
+  r.setAttribute("aria-pressed", String(!on));
+}
+function setRevealPending(on) {
+  revealPending = on;
+  for (const id of ["inpName", "inpSub"]) document.getElementById(id).disabled = on;
+  document.querySelectorAll("#sheetAddEdit .sheet-foot-r button").forEach(b => { b.disabled = on; });
+}
 function openAddSheet() {
   editingId = null;
+  // A new account's name is being created, not an existing identity being hidden: keep it readable
+  // (masking it would also make CJK input unusable) and say that it becomes the account's identifier.
+  setObscured(false, false); setRevealPending(false);
+  document.getElementById("nameIdHint").style.display = privacyOn ? "block" : "none";
   document.getElementById("sheetTitle").textContent = t("sheetAdd");
   document.getElementById("sheetDesc").style.display = "block";
   document.getElementById("inpName").value = t("accountN", { n: ((state && state.accounts.length) || 0) + 1 });
@@ -791,8 +862,19 @@ function openEditSheet(id) {
   const a = findAcc(id); if (!a) return; editingId = a.id;
   document.getElementById("sheetTitle").textContent = t("sheetEdit");
   document.getElementById("sheetDesc").style.display = "none";
-  document.getElementById("inpName").value = a.displayName;
-  document.getElementById("inpSub").value = isAutoBoilerplateSubtitle(a.rawSubtitle) ? "" : a.rawSubtitle;
+  document.getElementById("nameIdHint").style.display = "none";
+  setObscured(privacyOn);
+  if (privacyOn) {
+    // The list only has masked text; ask the host for this one account's real name / note. Saving waits
+    // for it, so dots can never be written back as the account name.
+    document.getElementById("inpName").value = ""; document.getElementById("inpSub").value = "";
+    setRevealPending(true);
+    sendCmd("revealAccount", { id: a.id });
+  } else {
+    setRevealPending(false);
+    document.getElementById("inpName").value = a.displayName;
+    document.getElementById("inpSub").value = isAutoBoilerplateSubtitle(a.rawSubtitle) ? "" : a.rawSubtitle;
+  }
   ddSet(a.tierOverride || "");
   setLimitInputs(a.limit5hOverride, a.limit7dOverride, a.tierBadge);
   document.getElementById("chkShare").checked = !!a.isSharedChats;
@@ -800,9 +882,18 @@ function openEditSheet(id) {
   document.getElementById("btnOpenSignIn").style.display = "none";
   showErr(""); document.getElementById("sheetAddEdit").classList.add("open");
 }
+function fillRevealed(msg) {
+  if (!revealPending || !editingId || msg.id !== editingId) return;
+  document.getElementById("inpName").value = msg.name || "";
+  document.getElementById("inpSub").value = isAutoBoilerplateSubtitle(msg.subtitle) ? "" : (msg.subtitle || "");
+  setRevealPending(false);
+}
 function saveAccount(openAndSignIn) {
+  if (revealPending) return;
   const name = document.getElementById("inpName").value.trim();
   if (!name) { showErr(t("errName")); return; }
+  // never send a mask as a name (the host refuses it too: StatusMessage.NameIsMask)
+  if (/^[\s•]+$/.test(name) || /•{3}/.test(name)) { showErr(t("errMasked")); return; }
   const lim5 = document.getElementById("inpLim5h").value.trim(), lim7 = document.getElementById("inpLim7d").value.trim();
   if ([lim5, lim7].some(v => v && !/^[1-9][0-9]*$/.test(v))) { showErr(t("errLimit")); return; }
   sendCmd("saveAccount", {
@@ -908,6 +999,10 @@ function closeSheets() {
   ddClose(false);
   document.querySelectorAll(".scrim").forEach(s => s.classList.remove("open"));
   editingId = null; deletingId = null;
+  // nothing typed or revealed outlives the sheet (privacy mode may be switched on next)
+  document.getElementById("inpName").value = ""; document.getElementById("inpSub").value = "";
+  document.getElementById("delTitle").textContent = "";
+  setRevealPending(false);
 }
 
 /* ===== events ===== */
@@ -959,6 +1054,8 @@ function setMaximized(m) {
 }
 document.getElementById("btnLang").addEventListener("click", toggleLang);
 document.getElementById("btnTheme").addEventListener("click", cycleTheme);
+document.getElementById("btnPrivacy").addEventListener("click", togglePrivacy);
+document.getElementById("btnReveal").addEventListener("click", () => setObscured(!document.getElementById("inpName").classList.contains("obscured")));
 
 /* ===== boot ===== */
 document.querySelectorAll("[data-icon]").forEach(e => { e.innerHTML = ICON[e.dataset.icon]; });
@@ -972,6 +1069,7 @@ if (window.chrome && window.chrome.webview) {
       if (!prefs.adopted) { adoptPrefs(msg.payload.prefs); applyPrefs(); }
       render(msg.payload);
     } else if (msg && msg.type === "windowState") setMaximized(!!msg.maximized);
+    else if (msg && msg.type === "accountDetail") fillRevealed(msg);
   });
   sendCmd("uiReady", { resolvedTheme: resolvedTheme() });
 }

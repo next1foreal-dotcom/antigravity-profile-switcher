@@ -44,6 +44,36 @@ public class UiPreferencesTests : IDisposable
     }
 
     [Fact]
+    public void LegacyConfigWithoutPrivacyField_DefaultsToPrivacyOff()
+    {
+        var configPath = Path.Combine(_tempRoot, "config.json");
+        File.WriteAllText(configPath, """{ "Language": "zh", "Theme": "dark", "Profiles": [] }""");
+
+        var config = new ProfileDiscoveryService().LoadOrInitialize(
+            configPath, Path.Combine(_tempRoot, "Profiles"), @"C:\Fake\Antigravity.exe");
+
+        Assert.False(config.PrivacyMode);
+    }
+
+    [Fact]
+    public void SetPrivacyMode_PersistsAcrossRestart_AndDoesNotRewriteWhenUnchanged()
+    {
+        var configPath = Path.Combine(_tempRoot, "config.json");
+        SwitcherEngine NewEngine() => new(configPath, Path.Combine(_tempRoot, "Profiles"), @"C:\Fake\Antigravity.exe", new NoopProcessController());
+        var engine = NewEngine();
+
+        Assert.True(engine.SetPrivacyMode(true));
+        var stamp = File.GetLastWriteTimeUtc(configPath);
+        File.SetLastWriteTimeUtc(configPath, stamp.AddMinutes(-5));
+        Assert.False(engine.SetPrivacyMode(true));
+        Assert.Equal(stamp.AddMinutes(-5), File.GetLastWriteTimeUtc(configPath));
+
+        Assert.True(NewEngine().Config.PrivacyMode);
+        Assert.True(NewEngine().SetPrivacyMode(false));
+        Assert.False(NewEngine().Config.PrivacyMode);
+    }
+
+    [Fact]
     public void NullOrUnknownStoredPreferences_AreNormalizedToSystem()
     {
         var configPath = Path.Combine(_tempRoot, "config.json");

@@ -25,6 +25,11 @@ public static class DashboardStateBuilder
 
         int runningCount = input.Profiles.Count(IsRunning);
 
+        // Privacy mode: everything that names an account leaves the host already masked (see PrivacyMask).
+        bool privacy = input.Preferences.PrivacyMode;
+        string Id(string id) => privacy ? PrivacyMask.AliasId(id) : id;
+        string Name(string name) => privacy ? PrivacyMask.MaskName(name) : name;
+
         var accounts = input.Profiles.Select(p =>
         {
             input.RunningPids.TryGetValue(p.Id, out var pids);
@@ -33,12 +38,12 @@ public static class DashboardStateBuilder
             int pct5h = UsageLimits.Percent(m.Steps5h, m.Limit5h);
             int pct7d = UsageLimits.Percent(m.Steps7d, m.Limit7d);
             return new AccountState(
-                Id: p.Id,
-                DisplayName: p.DisplayName,
-                RawSubtitle: p.Subtitle,
-                Initials: p.Initials,
+                Id: Id(p.Id),
+                DisplayName: Name(p.DisplayName),
+                RawSubtitle: privacy ? PrivacyMask.MaskSubtitle(p.Subtitle, input.Profiles) : p.Subtitle,
+                Initials: privacy ? PrivacyMask.Initials : p.Initials,
                 AccentHex: p.AccentHex,
-                RootPath: p.RootPath,
+                RootPath: privacy ? string.Empty : p.RootPath,
                 IsDefaultProfile: p.IsDefaultProfile,
                 IsRunning: running,
                 IsSoleActive: running && runningCount == 1,
@@ -63,17 +68,18 @@ public static class DashboardStateBuilder
                 Level7d: UsageLimits.Level(pct7d),
                 UsageStatus: UsageLimits.Status(running, pct5h, pct7d),
                 Limit5hOverride: p.Steps5hLimit,
-                Limit7dOverride: p.Steps7dLimit);
+                Limit7dOverride: p.Steps7dLimit,
+                AvatarSeed: PrivacyMask.AvatarSeed(p.Id));
         }).ToList();
 
         bool hasActiveSession = input.Profiles.Any(IsRunning);
 
         return new DashboardState(
             LogoDataUri: input.LogoDataUri,
-            ActiveNames: input.Profiles.Where(IsRunning).Select(p => p.DisplayName).ToList(),
+            ActiveNames: input.Profiles.Where(IsRunning).Select(p => Name(p.DisplayName)).ToList(),
             HasActiveSession: hasActiveSession,
             IsBusy: input.IsBusy,
-            BusyProfileId: input.BusyProfileId,
+            BusyProfileId: input.BusyProfileId == null ? null : Id(input.BusyProfileId),
             HideDefaultProfile: input.HideDefaultProfile,
             // The usage ledger keeps the last session's context after Antigravity exits; only a running
             // instance has a live context, so the card shows its empty state instead of stale numbers.
@@ -82,11 +88,22 @@ public static class DashboardStateBuilder
             ActiveCacheHitPercent: input.Usage.ActiveCacheHitPercent,
             TotalTokens24h: input.Usage.TotalTokens24h,
             TotalTurns24h: input.Usage.TotalTurns24h,
-            Status: input.Status,
+            Status: privacy ? MaskStatus(input.Status, input.Profiles) : input.Status,
             Prefs: input.Preferences,
             Accounts: accounts,
             LimitDefaults: new UsageLimitDefaults(
                 UsageLimits.DefaultSteps5h("PRO"), UsageLimits.DefaultSteps7d("PRO"),
                 UsageLimits.DefaultSteps5h("ULTRA"), UsageLimits.DefaultSteps7d("ULTRA")));
+    }
+
+    /// <summary>The footer keeps its key and tone; "n" is always an account name, other args are free text.</summary>
+    private static StatusMessage? MaskStatus(StatusMessage? status, IReadOnlyList<AccountProfile> profiles)
+    {
+        if (status == null)
+            return null;
+        var args = status.Args.ToDictionary(
+            kv => kv.Key,
+            kv => kv.Key == "n" ? PrivacyMask.MaskName(kv.Value) : PrivacyMask.MaskText(kv.Value, profiles));
+        return status with { Args = args };
     }
 }

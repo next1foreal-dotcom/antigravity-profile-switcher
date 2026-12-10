@@ -169,6 +169,7 @@ public class DashboardStateTests
             StatusMessage.UpdatingShare("A"), StatusMessage.Updated("A"),
             StatusMessage.Switching("A"), StatusMessage.Active("A"),
             StatusMessage.SwitchError("boom"), StatusMessage.ActionError("boom"),
+            StatusMessage.NameIsMask(),
         };
 
         var tones = new[] { "busy", "ok", "attention", "error", "info", "neutral" };

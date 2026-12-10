@@ -26,7 +26,9 @@ public partial class MainWindow : Window
     // Height (CSS px at zoom 1) the page needs to show every row; reported by the page, used by ApplyUiScale.
     private double _contentHeight = UiScale.BaseHeight;
     private bool _isBusySwitching;
-    private bool _isPolling;
+    // One refresh at a time; a request during a pass (privacy toggled mid-poll) is coalesced into one bounded
+    // follow-up pass, and a pass whose settings changed while it ran asks for that follow-up itself.
+    private readonly CoalescingRefresh _refresh = new();
 
     // Footer status as a translation key; null = the page's default line.
     private StatusMessage? _status;
@@ -183,7 +185,23 @@ public partial class MainWindow : Window
     }
 
     private UiPreferencesState CurrentPreferences() =>
-        new(_engine.Config.Language, _engine.Config.Theme, ResolvedLanguage);
+        new(_engine.Config.Language, _engine.Config.Theme, ResolvedLanguage, _engine.Config.PrivacyMode);
+
+    private bool PrivacyOn => _engine.Config.PrivacyMode;
+
+    /// <summary>Text the host shows outside the page (error dialog): masked when privacy mode is on.</summary>
+    public string MaskForDisplay(string? text) =>
+        PrivacyOn ? PrivacyMask.MaskText(text, _engine.Config.Profiles.ToList()) : text ?? string.Empty;
+
+    /// <summary>
+    /// Every profile id the page sends back is read here. In privacy mode the page only knows aliases
+    /// ("p-…", see PrivacyMask.AliasId); map them to the real id. Real ids pass through unchanged.
+    /// </summary>
+    private string? ReadProfileId(JsonElement root, string property) =>
+        PrivacyMask.ResolveId(ReadString(root, property), _engine.Config.Profiles);
+
+    private static string? ReadString(JsonElement root, string property) =>
+        root.TryGetProperty(property, out var el) && el.ValueKind == JsonValueKind.String ? el.GetString() : null;
 
     private void ApplyHostTheme(bool dark)
     {
@@ -274,6 +292,32 @@ public partial class MainWindow : Window
                     }
                     break;
 
+                case "setPrivacy":
+                    if (root.TryGetProperty("enabled", out var pv) && (pv.ValueKind == JsonValueKind.True || pv.ValueKind == JsonValueKind.False))
+                    {
+                        _engine.SetPrivacyMode(pv.GetBoolean());
+                        // The refresh rebuilds both the page state and the tray menu with the new setting.
+                        await RefreshDashboardAsync();
+                    }
+                    break;
+
+                case "revealAccount":
+                    // Edit sheet in privacy mode: the real name/note of this one profile only, on demand, and
+                    // only while privacy mode is on (RevealDetail returns null otherwise: no reply at all).
+                    // The page puts them into obscured inputs and drops them when the sheet closes.
+                    if (PrivacyMask.RevealDetail(ReadString(root, "id"), _engine.Config.Profiles, PrivacyOn) is { } shown)
+                    {
+                        var detail = JsonSerializer.Serialize(new
+                        {
+                            type = "accountDetail",
+                            id = shown.Id,
+                            name = shown.Name,
+                            subtitle = shown.Subtitle,
+                        }, CamelCaseJson);
+                        WebView.CoreWebView2.PostWebMessageAsJson(detail);
+                    }
+                    break;
+
                 case "close":
                     ExitApplication();
                     break;
@@ -285,12 +329,12 @@ public partial class MainWindow : Window
                     break;
 
                 case "switchProfile":
-                    if (root.TryGetProperty("id", out var swId) && swId.GetString() is string targetId)
+                    if (ReadProfileId(root, "id") is string targetId)
                         await ExecuteSwitchToProfileAsync(targetId);
                     break;
 
                 case "stopProfile":
-                    if (root.TryGetProperty("id", out var stId) && stId.GetString() is string stopId)
+                    if (ReadProfileId(root, "id") is string stopId)
                     {
                         var pName = _engine.Config.Profiles.FirstOrDefault(p => p.Id == stopId)?.DisplayName ?? stopId;
                         _status = StatusMessage.Closing(pName);
@@ -306,7 +350,7 @@ public partial class MainWindow : Window
                     break;
 
                 case "reloginProfile":
-                    if (root.TryGetProperty("id", out var rlId) && rlId.GetString() is string relogId)
+                    if (ReadProfileId(root, "id") is string relogId)
                     {
                         _status = StatusMessage.ResettingSignIn();
                         await RefreshDashboardAsync();
@@ -317,7 +361,7 @@ public partial class MainWindow : Window
                     break;
 
                 case "deleteProfile":
-                    if (root.TryGetProperty("id", out var delId) && delId.GetString() is string deleteId)
+                    if (ReadProfileId(root, "id") is string deleteId)
                     {
                         bool delDisk = root.TryGetProperty("deleteDisk", out var dd) && dd.GetBoolean();
                         var targetProfile = _engine.Config.Profiles.FirstOrDefault(p =>
@@ -368,9 +412,7 @@ public partial class MainWindow : Window
 
     private async Task HandleSaveAccountAsync(JsonElement root)
     {
-        string? editingId = root.TryGetProperty("editingId", out var ed) && ed.ValueKind == JsonValueKind.String
-            ? ed.GetString()
-            : null;
+        string? editingId = ReadProfileId(root, "editingId");
         string name = root.GetProperty("name").GetString()?.Trim() ?? string.Empty;
         string subtitle = root.TryGetProperty("subtitle", out var sb) ? (sb.GetString()?.Trim() ?? string.Empty) : string.Empty;
         string tierOverride = root.TryGetProperty("tierOverride", out var tr) ? (tr.GetString()?.Trim() ?? string.Empty) : string.Empty;
@@ -387,7 +429,18 @@ public partial class MainWindow : Window
 
         if (string.IsNullOrWhiteSpace(editingId))
         {
-            var created = await Task.Run(() => _engine.AddProfile(name, subtitle, accentHex ?? "#6366F1", shareChats));
+            AccountProfile created;
+            try
+            {
+                created = await Task.Run(() => _engine.AddProfile(name, subtitle, accentHex ?? "#6366F1", shareChats));
+            }
+            catch (MaskedNameException)
+            {
+                // A privacy-mode mask is never stored as a name (it would become the id and vault folder).
+                _status = StatusMessage.NameIsMask();
+                await RefreshDashboardAsync();
+                return;
+            }
             _engine.UsageTracker.SetTierOverride(created.Id, tierOverride);
             _engine.SetUsageLimits(created.Id, limit5h, limit7d);
             if (openAndSignIn)
@@ -403,6 +456,13 @@ public partial class MainWindow : Window
         else
         {
             var existing = _engine.Config.Profiles.First(p => p.Id == editingId);
+            if (PrivacyOn)
+            {
+                // The sheet only ever shows real values fetched via revealAccount; if dots come back anyway,
+                // keep what is stored rather than renaming the account to its mask.
+                name = PrivacyMask.KeepOriginalIfMasked(name, existing.DisplayName, PrivacyMask.MaskName(existing.DisplayName));
+                subtitle = PrivacyMask.KeepOriginalIfMasked(subtitle, existing.Subtitle, PrivacyMask.MaskSubtitle(existing.Subtitle, _engine.Config.Profiles));
+            }
             _engine.UpdateProfile(editingId, name, subtitle, accentHex ?? existing.AccentHex);
             _engine.UsageTracker.SetTierOverride(editingId, tierOverride);
             _engine.SetUsageLimits(editingId, limit5h, limit7d);
@@ -418,54 +478,52 @@ public partial class MainWindow : Window
         await RefreshDashboardAsync();
     }
 
-    private async Task RefreshDashboardAsync()
+    private Task RefreshDashboardAsync() =>
+        _isWebViewReady ? _refresh.RunAsync(RefreshPassAsync) : Task.CompletedTask;
+
+    /// <summary>
+    /// Builds and posts one state. Settings (incl. privacy) are captured at the start of the pass; returns true
+    /// when they changed while it ran, so the coalescer runs one more pass built from the new settings.
+    /// </summary>
+    private async Task<bool> RefreshPassAsync()
     {
-        if (!_isWebViewReady || _isPolling)
-            return;
-
-        _isPolling = true;
-        try
+        var profiles = _engine.Config.Profiles.ToList();
+        var isBusy = _isBusySwitching;
+        var busyId = _busyProfileId;
+        var status = _status;
+        var prefs = CurrentPreferences();
+        var result = await Task.Run(() =>
         {
-            var profiles = _engine.Config.Profiles.ToList();
-            var isBusy = _isBusySwitching;
-            var busyId = _busyProfileId;
-            var status = _status;
-            var prefs = CurrentPreferences();
-            var result = await Task.Run(() =>
+            var runningMap = _engine.GetRunningPidsByProfileId();
+            var activeIds = runningMap.Where(kv => kv.Value.Count > 0).Select(kv => kv.Key).ToList();
+            if (activeIds.Count > 0)
             {
-                var runningMap = _engine.GetRunningPidsByProfileId();
-                var activeIds = runningMap.Where(kv => kv.Value.Count > 0).Select(kv => kv.Key).ToList();
-                if (activeIds.Count > 0)
-                {
-                    _engine.UsageTracker.RecordActiveHeartbeat(activeIds);
-                }
+                _engine.UsageTracker.RecordActiveHeartbeat(activeIds);
+            }
 
-                var usageSnap = _engine.UsageTracker.ComputeSnapshot(profiles);
-                var state = DashboardStateBuilder.Build(new DashboardInputs(
-                    Profiles: profiles,
-                    RunningPids: runningMap,
-                    Usage: usageSnap,
-                    IsAuthenticated: _engine.IsAuthenticated,
-                    IsSharedChats: _engine.IsSharedChatsEnabled,
-                    GetTierOverride: _engine.UsageTracker.GetTierOverride,
-                    LogoDataUri: _logoDataUri,
-                    IsBusy: isBusy,
-                    BusyProfileId: busyId,
-                    HideDefaultProfile: _engine.Config.HideDefaultProfile,
-                    Status: status,
-                    Preferences: prefs));
-                return (runningMap, state);
-            });
+            var usageSnap = _engine.UsageTracker.ComputeSnapshot(profiles);
+            var state = DashboardStateBuilder.Build(new DashboardInputs(
+                Profiles: profiles,
+                RunningPids: runningMap,
+                Usage: usageSnap,
+                IsAuthenticated: _engine.IsAuthenticated,
+                IsSharedChats: _engine.IsSharedChatsEnabled,
+                GetTierOverride: _engine.UsageTracker.GetTierOverride,
+                LogoDataUri: _logoDataUri,
+                IsBusy: isBusy,
+                BusyProfileId: busyId,
+                HideDefaultProfile: _engine.Config.HideDefaultProfile,
+                Status: status,
+                Preferences: prefs));
+            return (runningMap, state);
+        });
 
-            _trayService?.UpdateMenu(profiles, result.runningMap);
+        _trayService?.SetPrivacy(prefs.PrivacyMode);
+        _trayService?.UpdateMenu(profiles, result.runningMap);
 
-            var envelope = JsonSerializer.Serialize(new { type = "state", payload = result.state }, CamelCaseJson);
-            WebView.CoreWebView2.PostWebMessageAsJson(envelope);
-        }
-        finally
-        {
-            _isPolling = false;
-        }
+        var envelope = JsonSerializer.Serialize(new { type = "state", payload = result.state }, CamelCaseJson);
+        WebView.CoreWebView2.PostWebMessageAsJson(envelope);
+        return !Equals(prefs, CurrentPreferences());
     }
 
     private async Task ExecuteSwitchToProfileAsync(string profileId)
@@ -521,6 +579,7 @@ public partial class MainWindow : Window
                     onSwitchToProfile: id => Dispatcher.InvokeAsync(async () => await ExecuteSwitchToProfileAsync(id)).Task.Unwrap(),
                     onExitApp: () => Dispatcher.Invoke(ExitApplication));
                 _trayService.SetStrings(Strings);
+                _trayService.SetPrivacy(PrivacyOn);
             }
         }
         catch { }

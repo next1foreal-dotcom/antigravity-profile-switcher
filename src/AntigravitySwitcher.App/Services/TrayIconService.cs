@@ -14,6 +14,7 @@ public sealed class TrayIconService : IDisposable
     private readonly Func<string, Task> _onSwitchToProfile;
     private readonly Action _onExitApp;
     private HostStrings _strings = HostStrings.English;
+    private bool _privacy;
 
     // Deliberately blackboard in both page themes (the menu pops over the taskbar, not the window);
     // it does not follow the page's light/dark choice. Revisit with review AGS-2-CR1 #7.
@@ -65,6 +66,9 @@ public sealed class TrayIconService : IDisposable
         _notifyIcon.Text = strings.TrayTooltip;
     }
 
+    /// <summary>Privacy mode masks account names in the menu; takes effect on the next <see cref="UpdateMenu"/>.</summary>
+    public void SetPrivacy(bool enabled) => _privacy = enabled;
+
     public void UpdateMenu(
         IReadOnlyList<AccountProfile> profiles,
         IReadOnlyDictionary<string, List<int>> runningPids)
@@ -74,9 +78,7 @@ public sealed class TrayIconService : IDisposable
         foreach (var profile in profiles)
         {
             bool isRunning = runningPids.TryGetValue(profile.Id, out var pids) && pids.Count > 0;
-            var prefix = isRunning ? "● " : "○ ";
-            var suffix = isRunning ? _strings.TrayRunningSuffix : string.Empty;
-            var item = new ToolStripMenuItem($"{prefix}{profile.DisplayName}{suffix}")
+            var item = new ToolStripMenuItem(PrivacyMask.TrayLabel(profile.DisplayName, isRunning, _strings, _privacy))
             {
                 ForeColor = isRunning ? KindMem : Ink1,
                 Padding = new Padding(6, 3, 6, 3),
