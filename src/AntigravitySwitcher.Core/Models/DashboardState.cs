@@ -33,7 +33,9 @@ public sealed record AccountState(
     string UsageStatus = "idle",
     int? Limit5hOverride = null,
     int? Limit7dOverride = null,
-    uint AvatarSeed = 0);
+    uint AvatarSeed = 0,
+    int Falloff7dMinutes = 0,
+    int Falloff7dPct = 0);
 
 /// <summary>
 /// The full "state" payload for ui.html. Carries no pre-formatted UI text: the footer is a

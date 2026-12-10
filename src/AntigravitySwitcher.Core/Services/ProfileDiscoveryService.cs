@@ -26,11 +26,13 @@ public sealed class ProfileDiscoveryService
         string defaultAntigravityExePath)
     {
         SwitcherConfig config;
+        string? originalJson = null;
         if (File.Exists(configFilePath))
         {
             try
             {
                 var json = File.ReadAllText(configFilePath);
+                originalJson = json;
                 config = JsonSerializer.Deserialize<SwitcherConfig>(json, JsonOpts) ?? new SwitcherConfig();
             }
             catch
@@ -96,7 +98,10 @@ public sealed class ProfileDiscoveryService
             }
         }
 
-        Save(configFilePath, config);
+        // Write back only when something changed (normalized prefs, filled defaults, inserted default profile,
+        // discovered folders, or no/unreadable file), so an untouched config keeps its mtime (AGS-5-CR1 N4).
+        if (JsonSerializer.Serialize(config, JsonOpts) != originalJson)
+            Save(configFilePath, config);
         return config;
     }
 

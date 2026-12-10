@@ -78,7 +78,13 @@ public partial class MainWindow : Window
         {
             Interval = TimeSpan.FromMilliseconds(2000),
         };
-        _pollTimer.Tick += async (_, _) => await RefreshDashboardAsync();
+        // A failing poll is logged, not shown: an unhandled exception here would raise the error dialog every
+        // 2 s (DispatcherTimer keeps ticking under the modal), and the next user action reports any lasting problem.
+        _pollTimer.Tick += async (_, _) =>
+        {
+            try { await RefreshDashboardAsync(); }
+            catch (Exception ex) { App.LogError(ex); }
+        };
     }
 
     private void OnSourceInitialized(object? sender, EventArgs e)
@@ -210,6 +216,8 @@ public partial class MainWindow : Window
         Background = new SolidColorBrush(dark ? Color.FromRgb(0x0A, 0x0A, 0x0A) : Color.FromRgb(0xF7, 0xF7, 0xF6));
         var hwnd = new WindowInteropHelper(this).Handle;
         DwmInterop.ApplyFrameTheme(hwnd, dark);
+        // The tray menu follows the same resolved theme (AGS-2-CR1 #7).
+        _trayService?.SetTheme(dark);
     }
 
     private static bool IsWindowsAppsLightTheme()
@@ -305,7 +313,8 @@ public partial class MainWindow : Window
                     // Edit sheet in privacy mode: the real name/note of this one profile only, on demand, and
                     // only while privacy mode is on (RevealDetail returns null otherwise: no reply at all).
                     // The page puts them into obscured inputs and drops them when the sheet closes.
-                    if (PrivacyMask.RevealDetail(ReadString(root, "id"), _engine.Config.Profiles, PrivacyOn) is { } shown)
+                    // The page's requestId is echoed so a reply to an already-closed sheet is dropped (AGS-4-CR1 M3).
+                    if (PrivacyMask.RevealDetail(ReadString(root, "id"), ReadString(root, "requestId"), _engine.Config.Profiles, PrivacyOn) is { } shown)
                     {
                         var detail = JsonSerializer.Serialize(new
                         {
@@ -313,6 +322,7 @@ public partial class MainWindow : Window
                             id = shown.Id,
                             name = shown.Name,
                             subtitle = shown.Subtitle,
+                            requestId = shown.RequestId,
                         }, CamelCaseJson);
                         WebView.CoreWebView2.PostWebMessageAsJson(detail);
                     }
@@ -405,8 +415,11 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            // Reported once, in the footer (localized st_actionError). If even that refresh fails, log it rather
+            // than letting it reach the error dialog as a second report of the same failure (AGS-2-CR1 #10).
             _status = StatusMessage.ActionError(ex.Message);
-            await RefreshDashboardAsync();
+            try { await RefreshDashboardAsync(); }
+            catch (Exception again) { App.LogError(again); }
         }
     }
 
@@ -580,6 +593,7 @@ public partial class MainWindow : Window
                     onExitApp: () => Dispatcher.Invoke(ExitApplication));
                 _trayService.SetStrings(Strings);
                 _trayService.SetPrivacy(PrivacyOn);
+                _trayService.SetTheme(_isDarkTheme);
             }
         }
         catch { }

@@ -58,4 +58,37 @@ public static class UsageLimits
         if (worst >= WarnAtPercent) return "near";
         return isRunning ? "running" : "idle";
     }
+
+    /// <summary>
+    /// Calls that leave the 7-day window together: everything within this span after the oldest call in the
+    /// window. One 5-hour window, the unit the 7-day estimate is built from (16 of them). A single call is about
+    /// 0.05% of a Pro week, so "when the oldest call leaves" alone would almost never move the bar.
+    /// </summary>
+    public static readonly TimeSpan FalloffBatch = TimeSpan.FromHours(5);
+
+    public static readonly TimeSpan Week = TimeSpan.FromDays(7);
+
+    /// <summary>
+    /// Rolling 7-day falloff, the 7-day twin of the 5-hour reset time: when the oldest batch of calls has slid out
+    /// of the window, and what the bar reads then. Counts a call while it is at most 7 days old (same as
+    /// AccountUsageTracker), so a batch is gone once its last call is 7 days old; <see cref="RollingFalloff.In"/>
+    /// is that moment minus now (zero when it is leaving right now). Null when the window holds no calls.
+    /// Local estimate only: Google's own weekly reset is not known to the app.
+    /// </summary>
+    public static RollingFalloff? Falloff7d(IReadOnlyList<DateTime> stepTimesUtc, DateTime nowUtc, int limit7d)
+    {
+        var cutoff = nowUtc - Week;
+        var inWindow = stepTimesUtc.Where(t => t >= cutoff).ToList();
+        if (inWindow.Count == 0)
+            return null;
+
+        var oldest = inWindow.Min();
+        var batchEnd = inWindow.Where(t => t <= oldest + FalloffBatch).Max();
+        var remaining = inWindow.Count(t => t > batchEnd);
+        var leaves = batchEnd + Week;
+        return new RollingFalloff(leaves > nowUtc ? leaves - nowUtc : TimeSpan.Zero, Percent(remaining, limit7d));
+    }
 }
+
+/// <summary>When the oldest batch of calls leaves the rolling 7-day window, and the percentage after that.</summary>
+public sealed record RollingFalloff(TimeSpan In, int PercentAfter);

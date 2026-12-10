@@ -15,17 +15,7 @@ public sealed class TrayIconService : IDisposable
     private readonly Action _onExitApp;
     private HostStrings _strings = HostStrings.English;
     private bool _privacy;
-
-    // Deliberately blackboard in both page themes (the menu pops over the taskbar, not the window);
-    // it does not follow the page's light/dark choice. Revisit with review AGS-2-CR1 #7.
-    // Blackboard look (joyboi foundation.css): shell #1a1a1a, fill-hover #262626, ink-1 #fff,
-    // ink-2 #b4b4b4, kind-mem #34c759 (running), status-error #e5484d (exit).
-    private static readonly Color Shell = Color.FromArgb(0x1a, 0x1a, 0x1a);
-    private static readonly Color FillHover = Color.FromArgb(0x26, 0x26, 0x26);
-    private static readonly Color Ink1 = Color.FromArgb(0xff, 0xff, 0xff);
-    private static readonly Color Ink2 = Color.FromArgb(0xb4, 0xb4, 0xb4);
-    private static readonly Color KindMem = Color.FromArgb(0x34, 0xc7, 0x59);
-    private static readonly Color StatusError = Color.FromArgb(0xe5, 0x48, 0x4d);
+    private TrayPalette _palette = TrayPalette.Blackboard;
 
     public TrayIconService(
         Stream iconStream,
@@ -37,14 +27,7 @@ public sealed class TrayIconService : IDisposable
         _onSwitchToProfile = onSwitchToProfile;
         _onExitApp = onExitApp;
 
-        _menu = new ContextMenuStrip
-        {
-            Renderer = new DarkMenuRenderer(),
-            BackColor = Shell,
-            ForeColor = Ink1,
-            Font = new Font("Segoe UI", 9.5f, FontStyle.Regular),
-            ShowImageMargin = false,
-        };
+        _menu = CreateMenu(_palette);
 
         _notifyIcon = new NotifyIcon
         {
@@ -69,43 +52,95 @@ public sealed class TrayIconService : IDisposable
     /// <summary>Privacy mode masks account names in the menu; takes effect on the next <see cref="UpdateMenu"/>.</summary>
     public void SetPrivacy(bool enabled) => _privacy = enabled;
 
+    /// <summary>
+    /// Follows the page's resolved theme (AGS-2-CR1 #7): blackboard menu in dark, whiteboard menu in light.
+    /// Re-colours the items already built, so an open or cached menu changes at once.
+    /// </summary>
+    public void SetTheme(bool dark)
+    {
+        _palette = TrayPalette.For(dark);
+        ApplyPalette(_menu, _palette);
+    }
+
     public void UpdateMenu(
         IReadOnlyList<AccountProfile> profiles,
-        IReadOnlyDictionary<string, List<int>> runningPids)
-    {
-        _menu.Items.Clear();
+        IReadOnlyDictionary<string, List<int>> runningPids) =>
+        Populate(_menu, profiles, runningPids, _strings, _privacy, _palette, _onSwitchToProfile, _onShowWindow, _onExitApp);
 
-        foreach (var profile in profiles)
+    /// <summary>A themed, empty menu. Separate from the NotifyIcon so it can be built and drawn on its own.</summary>
+    public static ContextMenuStrip CreateMenu(TrayPalette palette)
+    {
+        var menu = new ContextMenuStrip
         {
-            bool isRunning = runningPids.TryGetValue(profile.Id, out var pids) && pids.Count > 0;
-            var item = new ToolStripMenuItem(PrivacyMask.TrayLabel(profile.DisplayName, isRunning, _strings, _privacy))
+            Font = new Font("Segoe UI", 9.5f, FontStyle.Regular),
+            ShowImageMargin = false,
+        };
+        ApplyPalette(menu, palette);
+        return menu;
+    }
+
+    public static void ApplyPalette(ContextMenuStrip menu, TrayPalette palette)
+    {
+        menu.Renderer = new ThemedMenuRenderer(palette);
+        menu.BackColor = ToColor(palette.Shell);
+        menu.ForeColor = ToColor(palette.Ink);
+        foreach (ToolStripItem item in menu.Items)
+        {
+            item.ForeColor = (item.Tag as string) switch
             {
-                ForeColor = isRunning ? KindMem : Ink1,
+                RunningTag => ToColor(palette.Running),
+                SecondaryTag => ToColor(palette.Ink2),
+                DangerTag => ToColor(palette.Danger),
+                _ => ToColor(palette.Ink),
+            };
+        }
+    }
+
+    private const string RunningTag = "running", SecondaryTag = "secondary", DangerTag = "danger", AccountTag = "account";
+
+    /// <summary>Fills <paramref name="menu"/> with one entry per account plus Open / Exit.</summary>
+    public static void Populate(
+        ContextMenuStrip menu,
+        IReadOnlyList<AccountProfile> profiles,
+        IReadOnlyDictionary<string, List<int>> runningPids,
+        HostStrings strings,
+        bool privacy,
+        TrayPalette palette,
+        Func<string, Task> onSwitchToProfile,
+        Action onShowWindow,
+        Action onExitApp)
+    {
+        menu.Items.Clear();
+
+        var running = profiles.Select(p => runningPids.TryGetValue(p.Id, out var pids) && pids.Count > 0).ToList();
+        // masked labels that collide get " ·2", " ·3" (PrivacyMask.TrayLabels)
+        var labels = PrivacyMask.TrayLabels(profiles.Select((p, i) => (p.DisplayName, running[i])).ToList(), strings, privacy);
+        for (int i = 0; i < profiles.Count; i++)
+        {
+            var item = new ToolStripMenuItem(labels[i])
+            {
+                Tag = running[i] ? RunningTag : AccountTag,
                 Padding = new Padding(6, 3, 6, 3),
             };
-            var capturedId = profile.Id;
-            item.Click += async (_, _) => await _onSwitchToProfile(capturedId);
-            _menu.Items.Add(item);
+            var capturedId = profiles[i].Id;
+            item.Click += async (_, _) => await onSwitchToProfile(capturedId);
+            menu.Items.Add(item);
         }
 
-        _menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripSeparator());
 
-        var openItem = new ToolStripMenuItem(_strings.TrayOpenDashboard)
-        {
-            ForeColor = Ink2,
-            Padding = new Padding(6, 3, 6, 3),
-        };
-        openItem.Click += (_, _) => _onShowWindow();
-        _menu.Items.Add(openItem);
+        var openItem = new ToolStripMenuItem(strings.TrayOpenDashboard) { Tag = SecondaryTag, Padding = new Padding(6, 3, 6, 3) };
+        openItem.Click += (_, _) => onShowWindow();
+        menu.Items.Add(openItem);
 
-        var exitItem = new ToolStripMenuItem(_strings.TrayExit)
-        {
-            ForeColor = StatusError,
-            Padding = new Padding(6, 3, 6, 3),
-        };
-        exitItem.Click += (_, _) => _onExitApp();
-        _menu.Items.Add(exitItem);
+        var exitItem = new ToolStripMenuItem(strings.TrayExit) { Tag = DangerTag, Padding = new Padding(6, 3, 6, 3) };
+        exitItem.Click += (_, _) => onExitApp();
+        menu.Items.Add(exitItem);
+
+        ApplyPalette(menu, palette);
     }
+
+    private static Color ToColor(string hex) => ColorTranslator.FromHtml(hex);
 
     public void ShowBalloon(string title, string message)
     {
@@ -119,32 +154,62 @@ public sealed class TrayIconService : IDisposable
     {
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();
+        var font = _menu.Font;   // set once in CreateMenu and owned by this menu; not disposed by the strip itself
         _menu.Dispose();
+        font.Dispose();
     }
 
-    private sealed class DarkMenuRenderer : ToolStripProfessionalRenderer
+    private sealed class ThemedMenuRenderer : ToolStripProfessionalRenderer
     {
-        public DarkMenuRenderer() : base(new DarkColorTable()) { }
+        private readonly Color _selectedInk, _fillHover;
+
+        public ThemedMenuRenderer(TrayPalette palette) : base(new ThemedColorTable(palette))
+        {
+            _selectedInk = ToColor(palette.SelectedInk);
+            _fillHover = ToColor(palette.FillHover);
+        }
+
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            // Painted here rather than left to the colour table: without visual styles (the WPF host never calls
+            // EnableVisualStyles) the professional renderer falls back to the system highlight blue.
+            if (e.Item.Selected && e.Item.Enabled)
+            {
+                using var fill = new SolidBrush(_fillHover);
+                e.Graphics.FillRectangle(fill, new Rectangle(2, 0, e.Item.Width - 4, e.Item.Height));
+                return;
+            }
+            base.OnRenderMenuItemBackground(e);
+        }
 
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {
-            e.TextColor = e.Item.Selected ? Color.White : e.Item.ForeColor;
+            // the hovered entry is drawn in SelectedInk on FillHover (the pair TrayPalette is checked for)
+            e.TextColor = e.Item.Selected ? _selectedInk : e.Item.ForeColor;
             base.OnRenderItemText(e);
         }
     }
 
-    private sealed class DarkColorTable : ProfessionalColorTable
+    private sealed class ThemedColorTable : ProfessionalColorTable
     {
-        public override Color ToolStripDropDownBackground => Shell;
-        public override Color MenuBorder => FillHover;
-        public override Color MenuItemBorder => FillHover;
-        public override Color MenuItemSelected => FillHover;
-        public override Color MenuItemSelectedGradientBegin => FillHover;
-        public override Color MenuItemSelectedGradientEnd => FillHover;
-        public override Color ImageMarginGradientBegin => Shell;
-        public override Color ImageMarginGradientMiddle => Shell;
-        public override Color ImageMarginGradientEnd => Shell;
-        public override Color SeparatorDark => FillHover;
-        public override Color SeparatorLight => FillHover;
+        private readonly Color _shell, _fillHover;
+
+        public ThemedColorTable(TrayPalette p)
+        {
+            _shell = ToColor(p.Shell);
+            _fillHover = ToColor(p.FillHover);
+        }
+
+        public override Color ToolStripDropDownBackground => _shell;
+        public override Color MenuBorder => _fillHover;
+        public override Color MenuItemBorder => _fillHover;
+        public override Color MenuItemSelected => _fillHover;
+        public override Color MenuItemSelectedGradientBegin => _fillHover;
+        public override Color MenuItemSelectedGradientEnd => _fillHover;
+        public override Color ImageMarginGradientBegin => _shell;
+        public override Color ImageMarginGradientMiddle => _shell;
+        public override Color ImageMarginGradientEnd => _shell;
+        public override Color SeparatorDark => _fillHover;
+        public override Color SeparatorLight => _fillHover;
     }
 }

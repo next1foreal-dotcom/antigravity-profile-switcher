@@ -7,9 +7,9 @@ namespace AntigravitySwitcher.Tests;
 public class PrivacyMaskTests
 {
     [Theory]
-    [InlineData("duxiaoming@gmail.com", "du•••••@g•••.com")]
+    [InlineData("alex.sample@example.com", "al•••••@e•••.com")]
     [InlineData("ab@mail.example.co.uk", "a•••••@m•••.uk")]
-    [InlineData("a@x.io", "a•••••@x•••.io")]
+    [InlineData("a@x.io", "•••••@x•••.io")]
     [InlineData("Work Account", "W••••")]
     [InlineData("张三的号", "张••••")]
     [InlineData("  spaced@outlook.com ", "sp•••••@o•••.com")]
@@ -31,13 +31,13 @@ public class PrivacyMaskTests
     [Fact]
     public void MaskText_ReplacesEveryEmailAndEveryKnownName()
     {
-        var text = @"Isolated Vault (duxiaoming@gmail.com); path C:\Vault\other.person@outlook.com\UserData is locked by Work Account";
+        var text = @"Isolated Vault (alex.sample@example.com); path C:\Vault\other.person@outlook.com\UserData is locked by Work Account";
         var masked = PrivacyMask.MaskText(text, new[] { "Work Account" });
 
-        Assert.DoesNotContain("duxiaoming", masked);
+        Assert.DoesNotContain("alex.sample", masked);
         Assert.DoesNotContain("other.person", masked);
         Assert.DoesNotContain("Work Account", masked);
-        Assert.Contains("du•••••@g•••.com", masked);
+        Assert.Contains("al•••••@e•••.com", masked);
         Assert.Contains("Isolated Vault (", masked);          // the rest of the sentence stays readable
         Assert.Contains("is locked by", masked);
     }
@@ -63,27 +63,27 @@ public class PrivacyMaskTests
     [Fact]
     public void MaskText_ForProfiles_ReplacesVaultPathsAndEmailDerivedIds()
     {
-        var profiles = new[] { AccountProfile.CreateIsolated("duxiaoming-gmail-com", "duxiaoming@gmail.com", "", "#000", @"C:\Vault\duxiaoming@gmail.com") };
-        var masked = PrivacyMask.MaskText(@"Profile 'duxiaoming-gmail-com' at C:\Vault\duxiaoming@gmail.com\UserData is locked", profiles);
-        Assert.Equal(@"Profile 'du•••••@g•••.com' at du•••••@g•••.com\UserData is locked", masked);
+        var profiles = new[] { AccountProfile.CreateIsolated("alex-sample-example-com", "alex.sample@example.com", "", "#000", @"C:\Vault\alex.sample@example.com") };
+        var masked = PrivacyMask.MaskText(@"Profile 'alex-sample-example-com' at C:\Vault\alex.sample@example.com\UserData is locked", profiles);
+        Assert.Equal(@"Profile 'al•••••@e•••.com' at al•••••@e•••.com\UserData is locked", masked);
     }
 
     [Fact]
     public void KeepOriginalIfMasked_RefusesToSaveTheMaskedFormOverTheRealValue()
     {
-        Assert.Equal("duxiaoming@gmail.com", PrivacyMask.KeepOriginalIfMasked("du•••••@g•••.com", "duxiaoming@gmail.com", "du•••••@g•••.com"));
-        Assert.Equal("New name", PrivacyMask.KeepOriginalIfMasked("New name", "duxiaoming@gmail.com", "du•••••@g•••.com"));
+        Assert.Equal("alex.sample@example.com", PrivacyMask.KeepOriginalIfMasked("al•••••@e•••.com", "alex.sample@example.com", "al•••••@e•••.com"));
+        Assert.Equal("New name", PrivacyMask.KeepOriginalIfMasked("New name", "alex.sample@example.com", "al•••••@e•••.com"));
         Assert.Equal("", PrivacyMask.KeepOriginalIfMasked("", "", ""));
     }
 
     [Fact]
     public void AliasId_IsStableOpaqueAndDistinct()
     {
-        var a = PrivacyMask.AliasId("duxiaoming-gmail-com");
-        Assert.Equal(a, PrivacyMask.AliasId("duxiaoming-gmail-com"));
+        var a = PrivacyMask.AliasId("alex-sample-example-com");
+        Assert.Equal(a, PrivacyMask.AliasId("alex-sample-example-com"));
         Assert.StartsWith("p-", a);
-        Assert.DoesNotContain("gmail", a);
-        Assert.DoesNotContain("duxiaoming", a);
+        Assert.DoesNotContain("example", a);
+        Assert.DoesNotContain("alex.sample", a);
         Assert.NotEqual(a, PrivacyMask.AliasId("other-gmail-com"));
     }
 
@@ -93,11 +93,11 @@ public class PrivacyMaskTests
         var profiles = new[]
         {
             AccountProfile.CreateDefault(),
-            AccountProfile.CreateIsolated("duxiaoming-gmail-com", "duxiaoming@gmail.com", "", "#000", @"C:\V\d"),
+            AccountProfile.CreateIsolated("alex-sample-example-com", "alex.sample@example.com", "", "#000", @"C:\V\d"),
         };
-        Assert.Equal("duxiaoming-gmail-com", PrivacyMask.ResolveId(PrivacyMask.AliasId("duxiaoming-gmail-com"), profiles));
+        Assert.Equal("alex-sample-example-com", PrivacyMask.ResolveId(PrivacyMask.AliasId("alex-sample-example-com"), profiles));
         Assert.Equal("default", PrivacyMask.ResolveId(PrivacyMask.AliasId("default"), profiles));
-        Assert.Equal("duxiaoming-gmail-com", PrivacyMask.ResolveId("duxiaoming-gmail-com", profiles));
+        Assert.Equal("alex-sample-example-com", PrivacyMask.ResolveId("alex-sample-example-com", profiles));
         Assert.Equal("unknown", PrivacyMask.ResolveId("unknown", profiles));
         Assert.Null(PrivacyMask.ResolveId(null, profiles));
     }
@@ -117,8 +117,8 @@ public class PrivacyMaskTests
     public void TrayLabel_MasksTheNameOnlyInPrivacyMode()
     {
         var s = HostStrings.English;
-        Assert.Equal("● duxiaoming@gmail.com  (Running)", PrivacyMask.TrayLabel("duxiaoming@gmail.com", true, s, privacy: false));
-        Assert.Equal("● du•••••@g•••.com  (Running)", PrivacyMask.TrayLabel("duxiaoming@gmail.com", true, s, privacy: true));
+        Assert.Equal("● alex.sample@example.com  (Running)", PrivacyMask.TrayLabel("alex.sample@example.com", true, s, privacy: false));
+        Assert.Equal("● al•••••@e•••.com  (Running)", PrivacyMask.TrayLabel("alex.sample@example.com", true, s, privacy: true));
         Assert.Equal("○ W••••", PrivacyMask.TrayLabel("Work Account", false, s, privacy: true));
     }
 }

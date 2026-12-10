@@ -174,22 +174,18 @@ public class UiContractTests
                 Assert.DoesNotContain(token, src);
     }
 
+    // The page half (the windowState message flips the button, the button posts toggleMaximize) is a behaviour
+    // test now: PageBehaviourTests.WindowStateMessage_FlipsTheMaximizeButton_AndTheButtonAsksTheHost (AGS-2-CR1 #6).
+    // What stays here is host code the test project cannot run (WPF).
     [Fact]
-    public void WindowCanBeMaximizedFromThePage_AndHostReportsTheStateBack()
+    public void Host_ReportsTheWindowState_AndClampsMaximizeToTheWorkArea()
     {
-        var html = File.ReadAllText(UiHtmlPath);
         var host = File.ReadAllText(MainWindowPath);
-        var en = I18nKeys(html, "en");
-
-        // Title-bar maximize/restore button: both tooltips/accessible names exist in both languages.
-        Assert.Contains("maximize", en);
-        Assert.Contains("restoreWindow", en);
-        Assert.Contains("ctxIdle", en);
 
         // Host pushes the window state so the button icon follows Win+Up, snap and double-click.
         // (the host writes the JSON inside a C# string, so the quotes there are escaped)
         Assert.Contains("\\\"type\\\":\\\"windowState\\\"", host);
-        Assert.Contains("msg.type === \"windowState\"", html);
+        Assert.Matches(@"OnWindowStateChanged[^}]*PostWindowState\(\)", host);
 
         // Maximized bounds are clamped to the monitor work area (taskbar stays visible).
         Assert.Contains("WM_GETMINMAXINFO", host);
@@ -224,24 +220,8 @@ public class UiContractTests
         Assert.Contains("sendCmd(\"setPrivacy\"", html);
     }
 
-    [Fact]
-    public void Page_NeverRendersVaultPaths_AndColoursAvatarsFromTheHostSeed()
-    {
-        var html = File.ReadAllText(UiHtmlPath);
-        Assert.DoesNotContain("rootPath", html);
-        Assert.Contains("avatarSeed", html);
-    }
-
-    [Fact]
-    public void EditInPrivacyMode_FetchesRealValuesOnDemand_IntoMaskedInputs()
-    {
-        var html = File.ReadAllText(UiHtmlPath);
-        var cs = File.ReadAllText(MainWindowPath);
-        Assert.Contains("sendCmd(\"revealAccount\"", html);
-        Assert.Contains("\"accountDetail\"", html);
-        Assert.Contains("type = \"accountDetail\"", cs);
-        Assert.Contains("-webkit-text-security", html);
-    }
+    // Page_NeverRendersVaultPaths… and EditInPrivacyMode_FetchesRealValuesOnDemand… were substring checks
+    // (AGS-4-CR1 M6); they are now behaviour tests in PageBehaviourTests (vaultPath, privacyEdit).
 
     [Fact]
     public void Host_ResolvesAliasedIds_ForEveryIdCarryingCommand()
@@ -253,7 +233,29 @@ public class UiContractTests
         Assert.Matches(@"ReadProfileId\(root, ""editingId""\)", cs);
         Assert.True(Regex.Matches(cs, @"ReadProfileId\(root, ""id""\)").Count >= 4, "switch/stop/relogin/delete must resolve ids");
         // reveal resolves the alias inside RevealDetail, which also refuses to answer while privacy is off
-        Assert.Contains("PrivacyMask.RevealDetail(ReadString(root, \"id\"), _engine.Config.Profiles, PrivacyOn)", cs);
+        Assert.Contains("PrivacyMask.RevealDetail(ReadString(root, \"id\"), ReadString(root, \"requestId\"), _engine.Config.Profiles, PrivacyOn)", cs);
+        Assert.Contains("requestId = shown.RequestId", cs);
         Assert.Contains("PrivacyMask.ResolveId", cs);
+    }
+
+    // Host wiring the test project cannot execute (WPF/WinForms): structural on purpose. The behaviour behind each
+    // call is tested in Core (TrayPalette, HostStrings.ErrorDialogBody, PrivacyMask.TrayLabels).
+    [Fact]
+    public void Host_ThemesTheTray_AndKeepsHandledErrorsOutOfTheErrorDialog()
+    {
+        var host = File.ReadAllText(MainWindowPath);
+        var app = File.ReadAllText(Path.Combine(RepoRoot, "src", "AntigravitySwitcher.App", "App.xaml.cs"));
+        var tray = File.ReadAllText(Path.Combine(RepoRoot, "src", "AntigravitySwitcher.App", "Services", "TrayIconService.cs"));
+        // tray follows the resolved theme: on every host re-theme and at tray creation; labels come from TrayLabels
+        // each call must start its own line, so a commented-out call does not count
+        Assert.Matches(@"void ApplyHostTheme\(bool dark\)[^}]*\n[ \t]*_trayService\?\.SetTheme\(dark\);", host);
+        Assert.Matches(@"\n[ \t]*_trayService\.SetTheme\(_isDarkTheme\);", host);
+        Assert.Contains("PrivacyMask.TrayLabels(", tray);
+        Assert.Contains("TrayPalette.For(dark)", tray);
+        // a failing poll, or a failing refresh after an action error, is logged rather than shown as a second report
+        Assert.Matches(@"_pollTimer\.Tick \+= async[\s\S]{0,300}catch \(Exception ex\) \{ App\.LogError\(ex\); \}", host);
+        Assert.Matches(@"StatusMessage\.ActionError\(ex\.Message\);[\s\S]{0,300}try \{ await RefreshDashboardAsync\(\); \}\s*catch \(Exception again\) \{ App\.LogError\(again\); \}", host);
+        // the dialog body is the localized sentence around the masked detail
+        Assert.Contains("strings.ErrorDialogBody(message)", app);
     }
 }

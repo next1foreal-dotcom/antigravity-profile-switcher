@@ -118,7 +118,8 @@ button:disabled{opacity:.4;cursor:default;transform:none!important;filter:none!i
   transition:opacity .1s ease-out,transform .1s ease-out,visibility 0s linear .1s}
 .popover.open{opacity:1;transform:none;pointer-events:auto;visibility:visible;transition:opacity .1s ease-out,transform .1s ease-out}
 .pop-item{display:flex;width:100%;text-align:left;padding:8px 10px;border-radius:10px;font-size:13px;color:var(--ink);line-height:1.3}
-.pop-item:hover{background:var(--fill)}
+.pop-item:hover,.pop-item:focus-visible{background:var(--fill)}
+.pop-item:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 .pop-item.danger{color:var(--danger)} .pop-item.danger:hover{background:var(--danger-bg)}
 .pop-sep{height:6px}
 
@@ -177,6 +178,9 @@ button:disabled{opacity:.4;cursor:default;transform:none!important;filter:none!i
 .app{--content-max:980px;display:flex;flex-direction:column;height:100vh}
 
 /* titlebar */
+/* While the window is restored the host keeps a 6px band (WindowChrome ResizeBorderThickness) around the WebView for
+   resizing: clicks within 6px of the window edge go to the frame, not to the page. That is intended; it is why
+   nothing clickable sits flush with the edge. Maximized windows have no band (ApplyResizeInset in MainWindow). */
 .tb{height:46px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 8px 0 20px}
 .brand{display:flex;align-items:center;gap:9px;min-width:0}
 .brand img{width:18px;height:18px;border-radius:4px}
@@ -257,6 +261,9 @@ html.priv-pending :is(.masthead,.hero-meta,.r-name,.r-meta,.av,.status,#rowMenu,
 .u-top .u-lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .u-top b{font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink)}
 .u-top .u-rst{color:var(--ink-2);font-variant-numeric:tabular-nums}
+/* 7-day falloff: when the row is narrow it is this text that gives way (ellipsis, full text in the tooltip), not the label */
+.u-line.has-fall .u-lbl{flex:none}
+.u-top .u-fall{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .u-line.zero .u-top b{color:var(--ink-3);font-weight:500}
 .u-bar{height:4px;border-radius:4px;background:var(--track);margin-top:3px;overflow:hidden}
 .u-bar i{display:block;height:100%;border-radius:4px;background:var(--k-mem);transition:width .12s ease-out}
@@ -439,7 +446,7 @@ const I18N = {
     switchBtn: "Switch", switching: "Switching…", signIn: "Sign in",
     use5h: "{t} prompts · {s} calls · {k} tok in 5h", resetsIn: "Resets in {r}",
     idle5h: "No calls in last 5h", idle5hToday: "No calls in last 5h · {k} tok today",
-    durHM: "{h}h {m}m", durM: "{m}m", durHMs: "{h}h {m}m", durMs: "{m}m",
+    durHM: "{h}h {m}m", durM: "{m}m", durHMs: "{h}h {m}m", durMs: "{m}m", durDHs: "{d}d {h}h",
     footerDefault: "Shared chat history active", restore: "Restore primary ↺", folder: "Profiles folder ↗",
     menuEdit: "Edit account…", menuClose: "Close window", menuRelogin: "Sign in with another Google account…",
     menuRemove: "Remove account…", menuHide: "Hide from switcher…",
@@ -451,6 +458,7 @@ const I18N = {
     fLimHint: "Model calls, estimated. Leave blank to use the plan default.", errLimit: "Limits must be whole numbers above 0.",
     estimate: "Estimated", estimateTip: "Usage and limits are estimated from Antigravity's logs on this PC; not Google's official quota.",
     win5h: "5 hours", win7d: "7 days", winTip: "{s} of ~{l} model calls in {w} (estimate)",
+    fall7d: "{p}% in {r}", fall7dTip: "Rolling 7-day estimate from this PC's logs: by then the oldest calls have left the window. Not Google's weekly quota reset.",
     stRunning: "Running", stIdle: "Idle", stNear: "Near limit", stLimit: "At est. limit",
     cancel: "Cancel", save: "Save", openSignIn: "Open & sign in", errName: "Enter an account name.", errMasked: "That is a masked name. Type the real name.",
     fNameIdHint: "Privacy mode is on: the name you type becomes this account's identifier and is shown masked afterwards.",
@@ -488,7 +496,7 @@ const I18N = {
     switchBtn: "切换", switching: "切换中…", signIn: "登录",
     use5h: "5 小时内 {t} 次提问 · {s} 次调用 · {k} tok", resetsIn: "{r}后重置",
     idle5h: "近 5 小时无调用", idle5hToday: "近 5 小时无调用 · 今日 {k} tok",
-    durHM: "{h}小时{m}分", durM: "{m}分钟", durHMs: "{h}时{m}分", durMs: "{m}分",
+    durHM: "{h}小时{m}分", durM: "{m}分钟", durHMs: "{h}时{m}分", durMs: "{m}分", durDHs: "{d}天{h}时",
     footerDefault: "共享聊天记录已开启", restore: "恢复主账号 ↺", folder: "配置文件夹 ↗",
     menuEdit: "编辑账号…", menuClose: "关闭窗口", menuRelogin: "换一个 Google 账号登录…",
     menuRemove: "移除账号…", menuHide: "从切换器隐藏…",
@@ -500,6 +508,7 @@ const I18N = {
     fLimHint: "按模型调用次数估算。留空则用套餐默认值。", errLimit: "上限须为大于 0 的整数。",
     estimate: "估算", estimateTip: "用量和上限基于本机 Antigravity 日志估算，非 Google 官方额度。",
     win5h: "5 小时", win7d: "近 7 天", winTip: "{w}内 {s} / 约 {l} 次调用（估算）",
+    fall7d: "{r}后 → {p}%", fall7dTip: "基于本机日志的滚动 7 天估算：届时最早的一批调用滑出窗口。不是 Google 的周额度重置时间。",
     stRunning: "运行中", stIdle: "空闲", stNear: "接近上限", stLimit: "已达估算上限",
     cancel: "取消", save: "保存", openSignIn: "打开并登录", errName: "请输入账号名称。", errMasked: "这是打码后的名称，请输入真实名称。",
     fNameIdHint: "隐私模式已开启：名称会成为账号标识，保存后列表中显示为打码。",
@@ -598,7 +607,7 @@ function applyPrivacyButton() {
 }
 function togglePrivacy() {
   const next = !privacyOn;
-  closeSheets(); closeMenu();
+  closeSheets(); closeMenu(false);
   // the closed row menu still carries the previous state's ids (= e-mail slugs when privacy was off)
   document.getElementById("rowMenu").innerHTML = "";
   // Until the host's masked state arrives, the plaintext on screen is blurred (see html.priv-pending).
@@ -620,13 +629,15 @@ function fmtTok(n) {
 function fmtDur(min, short) {
   if (!min || min <= 0) return "";
   const h = Math.floor(min / 60), m = min % 60;
+  if (short && h >= 24) return t("durDHs", { d: Math.floor(h / 24), h: h % 24 });
   if (short) return h > 0 ? t("durHMs", { h, m }) : t("durMs", { m });
   return h > 0 ? t("durHM", { h, m }) : t("durM", { m });
 }
 function esc(s) { const d = document.createElement("div"); d.textContent = s ?? ""; return d.innerHTML; }
 function isAutoBoilerplateSubtitle(raw) {
   if (!raw) return true; const x = raw.trim();
-  return x === "Default Windows Profile" || x.startsWith("Isolated Vault") || x.startsWith("Isolated Login") || x.startsWith("Vault:");
+  // only the notes the app generates itself (same rule as PrivacyMask.IsBoilerplateSubtitle)
+  return /^(?:Default Windows Profile|Isolated Vault \(.+\)|Isolated Login • .+)$/.test(x);
 }
 function tierText(a) { return a.tierBadge === "ULTRA" ? t("ultra") : t("pro"); }
 function noteOf(a) {
@@ -640,7 +651,8 @@ const AV_STOPS = 5;
 function avatarSlots(accounts) {
   const used = new Set(), map = {};
   for (const a of accounts) {
-    // avatarSeed is the host's FNV-1a of the real id, so colours stay put while ids are aliased in privacy mode
+    // avatarSeed is the host's colour slot (FNV-1a of the real id mod the stops), so colours stay put while ids are
+    // aliased in privacy mode; the hash itself never reaches the page
     let slot = (Number(a.avatarSeed) >>> 0) % AV_STOPS;
     for (let i = 0; i < AV_STOPS && used.has(slot); i++) slot = (slot + 1) % AV_STOPS;
     used.add(slot); map[a.id] = slot;
@@ -657,12 +669,16 @@ function pctLevel(p) {
 }
 /* One estimate bar. pct and level arrive already rounded/graded by the host (UsageLimits), so label and
    colour never disagree; the page only clamps the bar width. */
-function usageLine(winKey, pct, level, steps, limit, resetMin) {
+function usageLine(winKey, pct, level, steps, limit, resetMin, fall) {
   const p = Math.max(0, Number(pct) || 0);
   const width = p > 0 ? Math.max(3, Math.min(100, p)) : 0;
-  const rst = resetMin > 0 ? `<span class="u-rst">${esc(fmtDur(resetMin, true))}</span>` : "";
-  const tip = t("winTip", { s: steps || 0, l: limit || 0, w: t(winKey) });
-  return `<div class="u-line ${esc(level || "ok")}${p === 0 ? " zero" : ""}" title="${esc(tip)}"><div class="u-top"><span class="u-lbl">${esc(t(winKey))}</span><b>${p}%</b>${rst}</div><div class="u-bar"><i style="width:${width}%"></i></div></div>`;
+  // 7 days: when the oldest batch of calls leaves the rolling window and what the bar reads then (host: UsageLimits.Falloff7d)
+  const falls = fall && steps > 0 && fall.min > 0;
+  const fallText = falls ? t("fall7d", { r: fmtDur(fall.min, true), p: Math.max(0, Number(fall.pct) || 0) }) : "";
+  const rst = falls ? `<span class="u-rst u-fall">${esc(fallText)}</span>`
+    : resetMin > 0 ? `<span class="u-rst">${esc(fmtDur(resetMin, true))}</span>` : "";
+  const tip = t("winTip", { s: steps || 0, l: limit || 0, w: t(winKey) }) + (falls ? " · " + fallText + ". " + t("fall7dTip") : "");
+  return `<div class="u-line ${esc(level || "ok")}${p === 0 ? " zero" : ""}${falls ? " has-fall" : ""}" title="${esc(tip)}"><div class="u-top"><span class="u-lbl">${esc(t(winKey))}</span><b>${p}%</b>${rst}</div><div class="u-bar"><i style="width:${width}%"></i></div></div>`;
 }
 function usage(a) {
   const has = a.steps5h > 0 || a.turns5h > 0;
@@ -704,10 +720,13 @@ function render(s) {
   if (priv !== privacyOn) { privacyOn = priv; applyPrivacyButton(); }
   if (priv || !privacyIntent) document.documentElement.classList.remove("priv-pending");
   if (priv) {
-    // The row menu may hold ids from an earlier plaintext state; drop it unless it is open with aliases only.
+    // The row menu may hold ids from an earlier plaintext state; drop it unless it is open and every id in it is
+    // one of this (masked) state's aliases. A plaintext slug that merely starts with "p-" does not pass.
     const m = document.getElementById("rowMenu");
-    if (!m.classList.contains("open") || [...m.querySelectorAll("[data-id]")].some(b => !b.dataset.id.startsWith("p-"))) {
-      m.classList.remove("open"); m.innerHTML = "";
+    const aliases = new Set(s.accounts.map(a => a.id));
+    if (!m.classList.contains("open") || [...m.querySelectorAll("[data-id]")].some(b => !aliases.has(b.dataset.id))) {
+      if (m.classList.contains("open")) closeMenu(false);
+      m.innerHTML = "";
     }
   }
   const logo = document.getElementById("logo");
@@ -762,6 +781,9 @@ function render(s) {
   list.style.display = "block";
   list.classList.toggle("busy", !!(s.isBusy && s.busyProfileId));
   const slots = avatarSlots(s.accounts);
+  // Rows are rebuilt on every state (2 s poll): remember which row control had focus and put it back after.
+  // Not while a sheet is open: focus belongs inside the sheet then (AGS-5-CR1 M2).
+  const fa = document.activeElement, refocus = !openScrim() && fa && list.contains(fa) && fa.dataset.act ? [fa.dataset.act, fa.dataset.id] : null;
   list.innerHTML = s.accounts.map(a => {
     const u = usage(a);
     const id = esc(a.id);
@@ -776,7 +798,7 @@ function render(s) {
     else if (!a.isAuthenticated) act = `<button class="b-primary" ${dis} data-act="switch" data-id="${id}">${esc(t("signIn"))}</button>`;
     else if (a.isSoleActive) act = `<span class="active-mark"><i></i>${esc(t("active"))}</span>`;
     else act = `<button class="b-soft" ${dis} data-act="switch" data-id="${id}">${esc(t("switchBtn"))}</button>`;
-    const meter = `<div class="r-usage">${usageLine("win5h", a.pct5h, a.level5h, a.steps5h, a.limit5h, a.resetMinutes)}${usageLine("win7d", a.pct7d, a.level7d, a.steps7d, a.limit7d, 0)}</div>`;
+    const meter = `<div class="r-usage">${usageLine("win5h", a.pct5h, a.level5h, a.steps5h, a.limit5h, a.resetMinutes)}${usageLine("win7d", a.pct7d, a.level7d, a.steps7d, a.limit7d, 0, { min: a.falloff7dMinutes, pct: a.falloff7dPct })}</div>`;
     const stKey = { running: "stRunning", near: "stNear", limit: "stLimit" }[a.usageStatus] || "stIdle";
     const pill = `<span class="st st-${esc(a.usageStatus || "idle")}"><i></i>${esc(t(stKey))}</span>`;
     const pidTip = a.pids && a.pids.length ? ` title="${esc(t("pidTip", { p: a.pids.join(", ") }))}"` : "";
@@ -789,9 +811,13 @@ function render(s) {
       </div>
       ${meter}
       <div class="r-act">${act}</div>
-      <button class="ib menu-trigger" data-act="menu" data-id="${id}" title="${esc(t("more"))}" aria-label="${esc(t("more"))}" aria-haspopup="menu">${ICON.more}</button>
+      <button class="ib menu-trigger" data-act="menu" data-id="${id}" title="${esc(t("more"))}" aria-label="${esc(t("more"))}" aria-haspopup="menu" aria-controls="rowMenu" aria-expanded="${menuForId === a.id}">${ICON.more}</button>
     </div>`;
   }).join("");
+  if (refocus) { const el = rowControl(refocus[0], refocus[1]); if (el) el.focus(); }
+}
+function rowControl(act, id) {
+  return [...document.querySelectorAll(`#list [data-act="${act}"]`)].find(b => b.dataset.id === id) || null;
 }
 
 /* Tell the host how tall the page is with every row showing (CSS px, independent of zoom), so a large
@@ -812,10 +838,15 @@ function reportLayout() {
 }
 
 /* ===== row menu + sheets ===== */
+/* Keyboard: the ⋯ trigger reports aria-expanded; opening moves focus to the first item; ArrowUp/Down/Home/End walk
+   the items; Escape or Tab closes and returns focus to the trigger (found again by id, since rows are re-rendered). */
+let menuForId = null;
+function setTriggerExpanded(id, on) { const b = id && rowControl("menu", id); if (b) b.setAttribute("aria-expanded", String(on)); }
 function openRowMenu(btn, id) {
   const a = findAcc(id); if (!a) return;
+  if (menuForId && menuForId !== a.id) setTriggerExpanded(menuForId, false);
   const m = document.getElementById("rowMenu");
-  const item = (act, key, cls = "") => `<button class="pop-item ${cls}" role="menuitem" data-act="${act}" data-id="${esc(a.id)}">${esc(t(key))}</button>`;
+  const item = (act, key, cls = "") => `<button class="pop-item ${cls}" role="menuitem" tabindex="-1" data-act="${act}" data-id="${esc(a.id)}">${esc(t(key))}</button>`;
   let h = item("edit", "menuEdit");
   if (a.isRunning) h += item("stop", "menuClose");
   h += '<div class="pop-sep"></div>';
@@ -824,11 +855,51 @@ function openRowMenu(btn, id) {
   const r = btn.getBoundingClientRect(), mw = m.offsetWidth, mh = m.offsetHeight;
   m.style.left = Math.max(10, Math.min(innerWidth - mw - 10, r.right - mw)) + "px";
   m.style.top = (r.bottom + mh + 10 > innerHeight ? Math.max(10, r.top - mh - 6) : r.bottom + 6) + "px";
+  menuForId = a.id; setTriggerExpanded(a.id, true);
+  const first = m.querySelector('[role="menuitem"]'); if (first) first.focus();
 }
-function closeMenu() { document.getElementById("rowMenu").classList.remove("open"); }
+function closeMenu(refocus) {
+  const m = document.getElementById("rowMenu");
+  const wasOpen = m.classList.contains("open"), id = menuForId;
+  m.classList.remove("open");
+  menuForId = null; setTriggerExpanded(id, false);
+  if (wasOpen && refocus) { const b = rowControl("menu", id); if (b) b.focus(); }
+  return wasOpen;
+}
+document.getElementById("rowMenu").addEventListener("keydown", e => {
+  const items = [...e.currentTarget.querySelectorAll('[role="menuitem"]')];
+  if (!items.length) return;
+  const i = items.indexOf(document.activeElement);
+  const go = k => { e.preventDefault(); items[(k + items.length) % items.length].focus(); };
+  if (e.key === "ArrowDown") go(i + 1);
+  else if (e.key === "ArrowUp") go(i < 0 ? items.length - 1 : i - 1);
+  else if (e.key === "Home") go(0);
+  else if (e.key === "End") go(items.length - 1);
+  else if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); e.stopPropagation(); closeMenu(true); }
+});
+/* Sheets are modal: the page behind is inert (out of the tab order and the accessibility tree), focus moves into
+   the sheet, Tab wraps inside it, and closing returns focus to what opened it (or to the row's ⋯ when the opener
+   was a menu item that no longer exists). */
+let sheetReturn = null;
+function openSheet(el, opener, focusSel) {
+  sheetReturn = opener;
+  for (const o of [document.querySelector(".app"), document.getElementById("rowMenu"), ...document.querySelectorAll(".scrim")])
+    if (o !== el) o.inert = true;
+  el.classList.add("open");
+  const target = (focusSel && el.querySelector(focusSel)) || focusables(el)[0];
+  if (target) target.focus();
+}
+function focusables(el) {
+  return [...el.querySelectorAll('button,input,[tabindex]:not([tabindex="-1"])')]
+    .filter(x => !x.disabled && x.offsetParent !== null && x.getClientRects().length);
+}
+function openScrim() { return document.querySelector(".scrim.open"); }
 function showErr(msg) { const e = document.getElementById("sheetErr"); e.textContent = msg; e.style.display = msg ? "block" : "none"; }
 /* Name / note inputs in privacy mode: dots by default, "Show" reveals them while the sheet is open. */
 let revealPending = false;
+// Each reveal request carries its own id, echoed by the host; a reply for an earlier (closed) sheet is dropped
+// even when the same account's sheet has been opened again (AGS-4-CR1 M3).
+let revealSeq = 0, revealRequest = null;
 function setObscured(on, showToggle = privacyOn) {
   for (const id of ["inpName", "inpSub"]) document.getElementById(id).classList.toggle("obscured", on);
   const r = document.getElementById("btnReveal");
@@ -855,8 +926,8 @@ function openAddSheet() {
   document.getElementById("chkShare").checked = true;
   document.getElementById("shareWrap").style.display = "flex";
   document.getElementById("btnOpenSignIn").style.display = "inline-flex";
-  showErr(""); document.getElementById("sheetAddEdit").classList.add("open");
-  const n = document.getElementById("inpName"); n.focus(); n.select();
+  showErr(""); openSheet(document.getElementById("sheetAddEdit"), { act: "add" }, "#inpName");
+  document.getElementById("inpName").select();
 }
 function openEditSheet(id) {
   const a = findAcc(id); if (!a) return; editingId = a.id;
@@ -869,7 +940,8 @@ function openEditSheet(id) {
     // for it, so dots can never be written back as the account name.
     document.getElementById("inpName").value = ""; document.getElementById("inpSub").value = "";
     setRevealPending(true);
-    sendCmd("revealAccount", { id: a.id });
+    revealRequest = "r" + (++revealSeq);
+    sendCmd("revealAccount", { id: a.id, requestId: revealRequest });
   } else {
     setRevealPending(false);
     document.getElementById("inpName").value = a.displayName;
@@ -880,10 +952,12 @@ function openEditSheet(id) {
   document.getElementById("chkShare").checked = !!a.isSharedChats;
   document.getElementById("shareWrap").style.display = a.isDefaultProfile ? "none" : "flex";
   document.getElementById("btnOpenSignIn").style.display = "none";
-  showErr(""); document.getElementById("sheetAddEdit").classList.add("open");
+  // while the real values are being fetched the inputs are disabled, so focus lands on the next control
+  showErr(""); openSheet(document.getElementById("sheetAddEdit"), { act: "menu", id: a.id }, privacyOn ? null : "#inpName");
 }
 function fillRevealed(msg) {
-  if (!revealPending || !editingId || msg.id !== editingId) return;
+  if (!revealPending || !editingId || msg.id !== editingId || !revealRequest || msg.requestId !== revealRequest) return;
+  revealRequest = null;
   document.getElementById("inpName").value = msg.name || "";
   document.getElementById("inpSub").value = isAutoBoilerplateSubtitle(msg.subtitle) ? "" : (msg.subtitle || "");
   setRevealPending(false);
@@ -915,7 +989,8 @@ function openDeleteSheet(id) {
   document.getElementById("delDiskWrap").style.display = def ? "none" : "flex";
   document.getElementById("chkDelDisk").checked = false;
   document.getElementById("btnConfirmDelete").textContent = t(def ? "hide" : "remove");
-  document.getElementById("sheetDelete").classList.add("open");
+  // destructive sheet: start on Cancel, not on Remove
+  openSheet(document.getElementById("sheetDelete"), { act: "menu", id: a.id }, ".sheet-foot .b-ghost");
 }
 function confirmDelete() {
   if (!deletingId) return;
@@ -997,33 +1072,49 @@ document.addEventListener("mousedown", e => { if (!e.target.closest("#ddTier")) 
 
 function closeSheets() {
   ddClose(false);
+  const wasOpen = !!openScrim();
   document.querySelectorAll(".scrim").forEach(s => s.classList.remove("open"));
-  editingId = null; deletingId = null;
+  for (const o of [document.querySelector(".app"), document.getElementById("rowMenu"), ...document.querySelectorAll(".scrim")]) o.inert = false;
+  editingId = null; deletingId = null; revealRequest = null;
   // nothing typed or revealed outlives the sheet (privacy mode may be switched on next)
   document.getElementById("inpName").value = ""; document.getElementById("inpSub").value = "";
   document.getElementById("delTitle").textContent = "";
   setRevealPending(false);
+  const back = sheetReturn; sheetReturn = null;
+  if (wasOpen && back) {
+    const el = back.act === "add" ? (document.querySelector('#lpHead .add') && document.querySelector('#lpHead .add').offsetParent ? document.querySelector('#lpHead .add') : document.querySelector('#list [data-act="add"]'))
+      : rowControl(back.act, back.id);
+    if (el) el.focus();
+  }
 }
 
 /* ===== events ===== */
 document.addEventListener("click", e => {
   const el = e.target.closest("[data-act]");
-  if (!e.target.closest("#rowMenu") && !(el && el.dataset.act === "menu")) closeMenu();
+  if (!e.target.closest("#rowMenu") && !(el && el.dataset.act === "menu")) closeMenu(false);
   if (!el) return;
   const id = el.dataset.id;
   switch (el.dataset.act) {
-    case "menu": e.stopPropagation(); openRowMenu(el, id); break;
+    case "menu": e.stopPropagation(); if (menuForId === id) closeMenu(true); else openRowMenu(el, id); break;
     case "switch": sendCmd("switchProfile", { id }); break;
     case "add": openAddSheet(); break;
-    case "edit": closeMenu(); openEditSheet(id); break;
-    case "stop": closeMenu(); sendCmd("stopProfile", { id }); break;
-    case "relogin": closeMenu(); sendCmd("reloginProfile", { id }); break;
-    case "delete": closeMenu(); openDeleteSheet(id); break;
+    case "edit": closeMenu(false); openEditSheet(id); break;
+    case "stop": closeMenu(true); sendCmd("stopProfile", { id }); break;
+    case "relogin": closeMenu(true); sendCmd("reloginProfile", { id }); break;
+    case "delete": closeMenu(false); openDeleteSheet(id); break;
   }
 });
 document.querySelectorAll(".scrim").forEach(s => s.addEventListener("click", e => { if (e.target === s) closeSheets(); }));
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape") { if (ddClose(true)) return; closeMenu(); closeSheets(); }
+  if (e.key === "Escape") { if (ddClose(true)) return; if (closeMenu(true)) return; closeSheets(); return; }
+  // focus trap: Tab wraps inside the open sheet
+  const sc = e.key === "Tab" && openScrim();
+  if (sc) {
+    const f = focusables(sc); if (!f.length) return;
+    const i = f.indexOf(document.activeElement);
+    if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
+    else if (!e.shiftKey && (i === -1 || i === f.length - 1)) { e.preventDefault(); f[0].focus(); }
+  }
 });
 // Title bar: start the native move only once the pointer actually moves, so a double-click
 // reaches the page and toggles maximize (Windows caption behaviour). Dragging a maximized window

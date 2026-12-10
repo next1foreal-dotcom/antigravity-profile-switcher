@@ -69,7 +69,10 @@ public static class DashboardStateBuilder
                 UsageStatus: UsageLimits.Status(running, pct5h, pct7d),
                 Limit5hOverride: p.Steps5hLimit,
                 Limit7dOverride: p.Steps7dLimit,
-                AvatarSeed: PrivacyMask.AvatarSeed(p.Id));
+                // only the colour slot (0..4), not the full hash of the real id (AGS-4-CR1 N3)
+                AvatarSeed: PrivacyMask.AvatarSlot(p.Id),
+                Falloff7dMinutes: UiLocalization.ToResetMinutes(m.Falloff7dIn),
+                Falloff7dPct: m.Falloff7dPct);
         }).ToList();
 
         bool hasActiveSession = input.Profiles.Any(IsRunning);

@@ -56,7 +56,9 @@ public sealed record HostStrings(
     string TrayOpenDashboard,
     string TrayExit,
     string TrayBalloonTitle,
-    string TrayBalloonText)
+    string TrayBalloonText,
+    string ErrorDialogLead,
+    string ErrorDialogLogHint)
 {
     public static readonly HostStrings English = new(
         WindowTitle: "Antigravity Accounts",
@@ -66,7 +68,9 @@ public sealed record HostStrings(
         TrayOpenDashboard: "Open Switcher",
         TrayExit: "Exit Switcher",
         TrayBalloonTitle: "Antigravity Switcher",
-        TrayBalloonText: "Still running in the system tray. Right-click the icon to switch accounts.");
+        TrayBalloonText: "Still running in the system tray. Right-click the icon to switch accounts.",
+        ErrorDialogLead: "Something went wrong. The technical detail below is from Windows/.NET and is not translated:",
+        ErrorDialogLogHint: "The full report was saved to error.log in %LOCALAPPDATA%\\AntigravitySwitcher.");
 
     public static readonly HostStrings Chinese = new(
         WindowTitle: "Antigravity 账号",
@@ -76,7 +80,15 @@ public sealed record HostStrings(
         TrayOpenDashboard: "打开切换器",
         TrayExit: "退出切换器",
         TrayBalloonTitle: "Antigravity 切换器",
-        TrayBalloonText: "仍在系统托盘运行。右键托盘图标即可切换账号。");
+        TrayBalloonText: "仍在系统托盘运行。右键托盘图标即可切换账号。",
+        ErrorDialogLead: "操作出错。以下技术信息来自 Windows/.NET，未翻译：",
+        ErrorDialogLogHint: "完整报告已保存到 %LOCALAPPDATA%\\AntigravitySwitcher 下的 error.log。");
+
+    /// <summary>
+    /// Error dialog text: a sentence in the UI language around the exception detail (already masked in privacy
+    /// mode), so a zh user is not handed a bare English .NET message.
+    /// </summary>
+    public string ErrorDialogBody(string detail) => ErrorDialogLead + "\n\n" + detail + "\n\n" + ErrorDialogLogHint;
 
     public static HostStrings For(string? resolvedLanguage) =>
         string.Equals(resolvedLanguage, UiPreferenceValues.Chinese, StringComparison.OrdinalIgnoreCase) ? Chinese : English;

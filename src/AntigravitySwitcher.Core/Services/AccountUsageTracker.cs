@@ -17,7 +17,9 @@ public sealed record AccountUsageMetrics(
     int Steps7d = 0,
     long Tokens7d = 0,
     int Limit5h = UsageLimits.ProSteps5h,
-    int Limit7d = UsageLimits.ProSteps5h * UsageLimits.WeeklyWindowsEstimate);
+    int Limit7d = UsageLimits.ProSteps5h * UsageLimits.WeeklyWindowsEstimate,
+    TimeSpan? Falloff7dIn = null,
+    int Falloff7dPct = 0);
 
 public sealed record UsageSnapshot(
     IReadOnlyDictionary<string, AccountUsageMetrics> ByProfileId,
@@ -58,6 +60,7 @@ public sealed class AccountUsageTracker
         public long Tokens24h;
         public int Steps7d;
         public long Tokens7d;
+        public List<DateTime> StepTimes7d = new();
         public DateTime? Oldest5hEventUtc;
     }
 
@@ -258,6 +261,7 @@ public sealed class AccountUsageTracker
                     {
                         acc.Steps7d++;
                         acc.Tokens7d += stepTotalTok;
+                        acc.StepTimes7d.Add(step.TimestampUtc);
                         if (in24h)
                         {
                             acc.Tokens24h += stepTotalTok;
@@ -292,6 +296,7 @@ public sealed class AccountUsageTracker
             }
 
             double loadPct = Math.Round((acc.Steps5h / (double)limit5h) * 100.0, 1);
+            var falloff = UsageLimits.Falloff7d(acc.StepTimes7d, now, limit7d);
 
             metricsMap[p.Id] = new AccountUsageMetrics(
                 ProfileId: p.Id,
@@ -306,7 +311,9 @@ public sealed class AccountUsageTracker
                 Steps7d: acc.Steps7d,
                 Tokens7d: acc.Tokens7d,
                 Limit5h: limit5h,
-                Limit7d: limit7d);
+                Limit7d: limit7d,
+                Falloff7dIn: falloff?.In,
+                Falloff7dPct: falloff?.PercentAfter ?? 0);
         }
 
         double ctxPct = Math.Round((activeContextTokens / (double)ContextSoftBudget) * 100.0, 1);

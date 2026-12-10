@@ -2,6 +2,7 @@ using System.IO;
 using System.Threading;
 using System.Windows;
 using AntigravitySwitcher.App.Interop;
+using AntigravitySwitcher.Core.Services;
 
 namespace AntigravitySwitcher.App;
 
@@ -17,17 +18,17 @@ public partial class App : Application
 
         DispatcherUnhandledException += (_, args) =>
         {
+            LogError(args.Exception);
+
+            HostStrings strings;
             try
             {
-                var logDir = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "AntigravitySwitcher");
-                Directory.CreateDirectory(logDir);
-                File.AppendAllText(
-                    Path.Combine(logDir, "error.log"),
-                    $"[{DateTime.Now:O}] {args.Exception}\n\n");
+                strings = (MainWindow as MainWindow)?.Strings ?? HostStrings.English;
             }
-            catch { }
+            catch
+            {
+                strings = HostStrings.English;
+            }
 
             string title;
             try
@@ -51,8 +52,9 @@ public partial class App : Application
                 message = args.Exception.Message;
             }
 
+            // Localized sentence around the (masked, untranslatable) .NET detail (AGS-2-CR1 #10).
             MessageBox.Show(
-                message,
+                strings.ErrorDialogBody(message),
                 title,
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
@@ -103,6 +105,20 @@ public partial class App : Application
                 }
             }, token);
         }
+    }
+
+    /// <summary>Appends the full exception to %LOCALAPPDATA%\AntigravitySwitcher\error.log; never throws.</summary>
+    internal static void LogError(Exception ex)
+    {
+        try
+        {
+            var logDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "AntigravitySwitcher");
+            Directory.CreateDirectory(logDir);
+            File.AppendAllText(Path.Combine(logDir, "error.log"), $"[{DateTime.Now:O}] {ex}\n\n");
+        }
+        catch { }
     }
 
     protected override void OnExit(ExitEventArgs e)

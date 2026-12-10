@@ -24,11 +24,11 @@ public class PrivacyRoundTwoTests : IDisposable
     [Theory]
     [InlineData("••••", true)]
     [InlineData("  •• • ", true)]
-    [InlineData("du•••••@g•••.com", true)]
+    [InlineData("al•••••@e•••.com", true)]
     [InlineData("A••••", true)]
     [InlineData("张••••", true)]
     [InlineData("Account 5", false)]
-    [InlineData("duxiaoming@gmail.com", false)]
+    [InlineData("alex.sample@example.com", false)]
     [InlineData("Bob • Work", false)]
     [InlineData("", false)]
     public void IsMaskLike_RecognisesWhatMaskNameProduces(string name, bool expected)
@@ -39,12 +39,12 @@ public class PrivacyRoundTwoTests : IDisposable
     [Fact]
     public void IsMaskLike_IsTrueForEveryMaskNameOutput()
     {
-        foreach (var raw in new[] { "duxiaoming@gmail.com", "a@x.io", "Work Account", "张三的号", "Account 5" })
+        foreach (var raw in new[] { "alex.sample@example.com", "a@x.io", "Work Account", "张三的号", "Account 5" })
             Assert.True(PrivacyMask.IsMaskLike(PrivacyMask.MaskName(raw)), raw);
     }
 
     [Theory]
-    [InlineData("du•••••@g•••.com")]
+    [InlineData("al•••••@e•••.com")]
     [InlineData("A••••")]
     [InlineData("•••")]
     public void AddProfile_RefusesAMaskedName_AndPersistsNothing(string masked)
@@ -64,8 +64,8 @@ public class PrivacyRoundTwoTests : IDisposable
     public void AddProfile_StillAcceptsARealName()
     {
         var engine = NewEngine();
-        var created = engine.AddProfile("duxiaoming@gmail.com", "", "#6366F1");
-        Assert.Equal("duxiaoming@gmail.com", created.DisplayName);
+        var created = engine.AddProfile("alex.sample@example.com", "", "#6366F1");
+        Assert.Equal("alex.sample@example.com", created.DisplayName);
     }
 
     [Fact]
@@ -81,27 +81,27 @@ public class PrivacyRoundTwoTests : IDisposable
     private static readonly AccountProfile[] Profiles =
     {
         AccountProfile.CreateDefault(),
-        AccountProfile.CreateIsolated("duxiaoming-gmail-com", "duxiaoming@gmail.com", "my laptop", "#000", @"C:\V\d"),
+        AccountProfile.CreateIsolated("alex-sample-example-com", "alex.sample@example.com", "my laptop", "#000", @"C:\V\d"),
     };
 
     [Fact]
     public void RevealDetail_PrivacyOff_RevealsNothing_EvenForAValidAlias()
     {
-        Assert.Null(PrivacyMask.RevealDetail(PrivacyMask.AliasId("duxiaoming-gmail-com"), Profiles, privacyOn: false));
-        Assert.Null(PrivacyMask.RevealDetail("duxiaoming-gmail-com", Profiles, privacyOn: false));
+        Assert.Null(PrivacyMask.RevealDetail(PrivacyMask.AliasId("alex-sample-example-com"), "r1", Profiles, privacyOn: false));
+        Assert.Null(PrivacyMask.RevealDetail("alex-sample-example-com", "r1", Profiles, privacyOn: false));
     }
 
     [Fact]
     public void RevealDetail_PrivacyOn_ReturnsOnlyTheRequestedAccount_EchoingTheAlias()
     {
-        var alias = PrivacyMask.AliasId("duxiaoming-gmail-com");
-        var d = PrivacyMask.RevealDetail(alias, Profiles, privacyOn: true);
+        var alias = PrivacyMask.AliasId("alex-sample-example-com");
+        var d = PrivacyMask.RevealDetail(alias, "r1", Profiles, privacyOn: true);
         Assert.NotNull(d);
         Assert.Equal(alias, d!.Id);
-        Assert.Equal("duxiaoming@gmail.com", d.Name);
+        Assert.Equal("alex.sample@example.com", d.Name);
         Assert.Equal("my laptop", d.Subtitle);
-        Assert.Null(PrivacyMask.RevealDetail("p-000000000000", Profiles, privacyOn: true));
-        Assert.Null(PrivacyMask.RevealDetail(null, Profiles, privacyOn: true));
+        Assert.Null(PrivacyMask.RevealDetail("p-000000000000", "r1", Profiles, privacyOn: true));
+        Assert.Null(PrivacyMask.RevealDetail(null, "r1", Profiles, privacyOn: true));
     }
 
     // ---- M4: refresh coalescing is bounded and the last pass sees the newest settings ----
