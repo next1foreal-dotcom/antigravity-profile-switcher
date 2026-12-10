@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- Default for local builds. CI release overrides with -p:Version=<tag without leading v>. -->
+    <Version>2.1.2</Version>
+  </PropertyGroup>
+</Project>

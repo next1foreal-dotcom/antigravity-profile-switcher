@@ -35,10 +35,12 @@ jobs:
       - name: Publish portable Windows x64 package
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
+          $version = '${{ github.ref_name }}'.TrimStart('v')
           dotnet publish src/AntigravitySwitcher.App/AntigravitySwitcher.App.csproj `
             -c Release `
             -r win-x64 `
             --self-contained true `
+            -p:Version=$version `
             -p:PublishSingleFile=false `
             -o publish/AntigravitySwitcher-win-x64
           Compress-Archive -Path publish/AntigravitySwitcher-win-x64/* -DestinationPath AntigravitySwitcher-win-x64.zip
