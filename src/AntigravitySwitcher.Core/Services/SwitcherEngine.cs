@@ -254,21 +254,40 @@ public sealed class SwitcherEngine
         _discovery.Save(_configFilePath, Config);
     }
 
-    /// <summary>Stores the user's own estimate of an account's allowance; null or non-positive = tier default.</summary>
-    public void SetUsageLimits(string profileId, int? steps5hLimit, int? steps7dLimit)
+    /// <summary>Stores the "Read quota with official agy" switch. Returns false (file untouched) when nothing changed.</summary>
+    public bool SetReadQuotaWithAgy(bool enabled)
     {
-        var profile = Config.Profiles.FirstOrDefault(p =>
-            string.Equals(p.Id, profileId, StringComparison.OrdinalIgnoreCase))
-            ?? throw new ArgumentException($"Profile '{profileId}' not found.");
-
-        int? Clean(int? v) => v is > 0 ? Math.Min(v.Value, UsageLimits.MaxCustom) : null;
-        var l5 = Clean(steps5hLimit);
-        var l7 = Clean(steps7dLimit);
-        if (profile.Steps5hLimit == l5 && profile.Steps7dLimit == l7)
-            return;
-        profile.Steps5hLimit = l5;
-        profile.Steps7dLimit = l7;
+        if (Config.ReadQuotaWithAgy == enabled)
+            return false;
+        Config.ReadQuotaWithAgy = enabled;
         _discovery.Save(_configFilePath, Config);
+        return true;
+    }
+
+    /// <summary>
+    /// Folds limits measured from an official reading into the stored moving averages (see QuotaCalibration.Update)
+    /// and saves once, after the loop, only if a stored value changed. Returns whether anything changed.
+    /// </summary>
+    public bool ApplyQuotaCalibration(IReadOnlyList<CalibrationSample>? samples)
+    {
+        if (samples == null || samples.Count == 0)
+            return false;
+        Config.QuotaCalibration ??= new Dictionary<string, double>(StringComparer.Ordinal);
+        bool changed = false;
+        foreach (var s in samples)
+        {
+            if (!double.IsFinite(s.Limit) || s.Limit <= 0)
+                continue;
+            double? prev = Config.QuotaCalibration.TryGetValue(s.Key, out var v) ? v : null;
+            var next = Math.Round(QuotaCalibration.Update(prev, s.Limit));
+            if (prev == next)
+                continue;
+            Config.QuotaCalibration[s.Key] = next;
+            changed = true;
+        }
+        if (changed)
+            _discovery.Save(_configFilePath, Config);
+        return changed;
     }
 
     public void RemoveProfile(string profileId, bool deleteDiskDirectory = false)

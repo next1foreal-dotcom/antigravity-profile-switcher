@@ -121,6 +121,20 @@ public partial class App : Application
         catch { }
     }
 
+    /// <summary>Appends one short line (no exception, no payload) to the same log; never throws.</summary>
+    internal static void LogNote(string line)
+    {
+        try
+        {
+            var logDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "AntigravitySwitcher");
+            Directory.CreateDirectory(logDir);
+            File.AppendAllText(Path.Combine(logDir, "error.log"), $"[{DateTime.Now:O}] {line}\n");
+        }
+        catch { }
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
         _wakeCts?.Cancel();

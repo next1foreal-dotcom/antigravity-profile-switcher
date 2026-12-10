@@ -252,25 +252,32 @@ html.priv-pending :is(.masthead,.hero-meta,.r-name,.r-meta,.av,.status,#rowMenu,
 .tier{font-size:10px;font-weight:550;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-2);flex:none}
 .tier.ultra{color:var(--info-text)}
 .r-meta{font-size:12px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.r-sub{margin-top:4px;display:flex;align-items:center;gap:8px;min-width:0;font-size:12px;color:var(--ink-2);white-space:nowrap}
-.r-sub-t{min-width:0;overflow:hidden;text-overflow:ellipsis}
-/* usage column: two labelled estimate bars (5 h, 7 days); idle rows draw the same empty tracks so columns line up */
-.r-usage{width:200px;flex:none;display:flex;flex-direction:column;gap:5px}
+.r-sub{margin-top:4px;display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden;font-size:12px;color:var(--ink-2);white-space:nowrap}
+.r-sub-t{min-width:0;overflow:hidden;text-overflow:ellipsis;flex-shrink:1000}
+/* usage column (AGS-6): both model groups, Claude/GPT first; each with its fixed 5-hour and weekly window.
+   A 3-column grid (group label, 5h, week) on two lines, so the row keeps its height; idle rows draw empty tracks. */
+.r-usage{width:284px;flex:none;display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1.25fr);column-gap:9px;row-gap:5px;align-items:start}
+.q-grp .q-short,.u-top .q-short{display:none}
+.q-grp{font-size:10.5px;line-height:13px;font-weight:550;color:var(--ink-2);white-space:nowrap}
 .u-line{min-width:0}
-.u-top{display:flex;align-items:baseline;gap:6px;font-size:11px;line-height:13px;color:var(--ink-2);white-space:nowrap}
-.u-top .u-lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
-.u-top b{font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink)}
-.u-top .u-rst{color:var(--ink-2);font-variant-numeric:tabular-nums}
-/* 7-day falloff: when the row is narrow it is this text that gives way (ellipsis, full text in the tooltip), not the label */
-.u-line.has-fall .u-lbl{flex:none}
-.u-top .u-fall{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.u-top{display:flex;align-items:baseline;gap:5px;font-size:11px;line-height:13px;color:var(--ink-2);white-space:nowrap;min-width:0}
+.u-top .u-lbl{flex:none;color:var(--ink-3)}
+.u-top b{flex:none;font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink)}
+.u-top .u-rst{margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--ink-3);font-variant-numeric:tabular-nums}
 .u-line.zero .u-top b{color:var(--ink-3);font-weight:500}
+.u-line.off .u-top b{font-weight:550}
 .u-bar{height:4px;border-radius:4px;background:var(--track);margin-top:3px;overflow:hidden}
 .u-bar i{display:block;height:100%;border-radius:4px;background:var(--k-mem);transition:width .12s ease-out}
 .u-line.warn .u-bar i{background:var(--k-sys)}
 .u-line.crit .u-bar i{background:var(--k-err)} .u-line.crit .u-top b{color:var(--danger)}
+/* where the numbers come from: Google's own (official, via agy) or this PC's estimate */
+/* narrow rows: the pill text gives way (its dot and colour stay, full text in the tooltip) before the source mark does */
+.st .st-t{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.st i{flex:none}
+.src{flex:none;font-size:10.5px;font-weight:500;letter-spacing:.02em;color:var(--ink-3);white-space:nowrap}
+.src.official{color:var(--ink);font-weight:600}
 /* status pill: running / idle / near the estimate / at the estimate */
-.st{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:500;padding:2px 8px;border-radius:980px;flex:none;white-space:nowrap;
+.st{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:500;padding:2px 8px;border-radius:980px;flex:none;min-width:0;white-space:nowrap;
   --st:var(--ink-3);background:color-mix(in srgb,var(--st) 14%,transparent);color:var(--ink-2)}
 .st i{width:6px;height:6px;border-radius:50%;background:var(--st)}
 .st-running{--st:var(--k-mem);color:var(--ink)} .st-near{--st:var(--k-sys);color:var(--ink)} .st-limit{--st:var(--k-err);color:var(--danger)}
@@ -309,7 +316,11 @@ html.priv-pending :is(.masthead,.hero-meta,.r-name,.r-meta,.av,.status,#rowMenu,
 .ft-r{display:flex;gap:4px;flex:none}
 .link{display:inline-flex;align-items:center;height:28px;padding:0 9px;border-radius:9px;color:var(--ink-2);font-size:12px} .link:hover{background:var(--fill);color:var(--ink)}
 @media (max-height:600px){.hero{padding-top:6px;padding-bottom:14px}.masthead{font-size:30px;margin-top:6px}.stats{margin-top:12px}.s-val{font-size:24px}.lp-head{padding-top:10px}.row{padding-top:9px;padding-bottom:9px}}
-@media (max-width:600px){.stats{gap:18px}.r-usage{width:140px}.hero{padding-left:24px;padding-right:24px}}
+@media (max-width:600px){.stats{gap:18px}.hero{padding-left:24px;padding-right:24px}}
+/* at the default window size and below, the grid takes about the old column width: short labels, reset text only in the tooltip */
+@media (max-width:760px){.r-usage{width:184px;column-gap:6px}.u-top{gap:4px}.u-top .u-rst{display:none}.q-grp .q-full,.u-top .q-full{display:none}.q-grp .q-short,.u-top .q-short{display:inline}}
+@media (max-width:600px){.r-usage{width:176px}.st{flex:0 1 auto}}
+@media (min-width:1000px){.r-usage{width:304px}}
 /* Tall windows (maximized): the card hugs its rows instead of stretching into an empty slab, the status footer
    stays right under it, and the whole column sits centred below the title bar instead of hanging from the top. */
 @media (min-height:900px){.panel{flex:0 1 auto}.hero{margin-top:auto}.ft{margin-bottom:auto}}
@@ -324,6 +335,7 @@ html.priv-pending :is(.masthead,.hero-meta,.r-name,.r-meta,.av,.status,#rowMenu,
       <button id="btnLang" class="lang" data-i18n-title="language"><span data-l="zh">中</span><span class="sl" aria-hidden="true">/</span><span data-l="en">EN</span></button>
       <button id="btnTheme" class="ib"></button>
       <button id="btnPrivacy" class="ib" aria-pressed="false" data-i18n-title="privacy"></button>
+      <button id="btnAgy" class="ib" aria-pressed="true" data-i18n-title="agyToggle"></button>
       <span class="tb-gap"></span>
       <button class="ib" data-icon="refresh" data-i18n-title="refresh" onclick="sendCmd('refresh')"></button>
       <button class="ib" data-icon="tray" data-i18n-title="trayTip" onclick="sendCmd('hideToTray')"></button>
@@ -397,13 +409,6 @@ html.priv-pending :is(.masthead,.hero-meta,.r-name,.r-meta,.av,.status,#rowMenu,
           </div>
         </div></div>
     </div>
-    <div class="f-grid">
-      <div><label class="f-label" for="inpLim5h" data-i18n="fLim5h"></label>
-        <input id="inpLim5h" class="f-input" type="text" inputmode="numeric" maxlength="6" autocomplete="off" /></div>
-      <div><label class="f-label" for="inpLim7d" data-i18n="fLim7d"></label>
-        <input id="inpLim7d" class="f-input" type="text" inputmode="numeric" maxlength="6" autocomplete="off" /></div>
-    </div>
-    <div class="f-hint" data-i18n="fLimHint"></div>
     <label id="shareWrap" class="f-check"><input id="chkShare" type="checkbox" checked /><span data-i18n="fShare"></span></label>
     <div id="sheetErr" class="f-err" role="alert"></div>
     <div class="sheet-foot">
@@ -444,8 +449,8 @@ const I18N = {
     ultra: "Ultra", pro: "Pro", running: "Running", active: "Active", idle: "Idle", separate: "Separate chats",
     notSignedIn: "Not signed in", primary: "Primary", pidTip: "Process ID {p}",
     switchBtn: "Switch", switching: "Switching…", signIn: "Sign in",
-    use5h: "{t} prompts · {s} calls · {k} tok in 5h", resetsIn: "Resets in {r}",
-    idle5h: "No calls in last 5h", idle5hToday: "No calls in last 5h · {k} tok today",
+    use5h: "5h activity: {t} prompts · {s} calls · {k} tok", resetsIn: "Resets in {r}",
+    idle5h: "5h activity: none", idle5hToday: "5h activity: none · {k} tok today",
     durHM: "{h}h {m}m", durM: "{m}m", durHMs: "{h}h {m}m", durMs: "{m}m", durDHs: "{d}d {h}h",
     footerDefault: "Shared chat history active", restore: "Restore primary ↺", folder: "Profiles folder ↗",
     menuEdit: "Edit account…", menuClose: "Close window", menuRelogin: "Sign in with another Google account…",
@@ -454,12 +459,14 @@ const I18N = {
     sheetDesc: "Opens a new Antigravity window so you can sign in with Google in your browser. Chats and skills stay shared across accounts.",
     fName: "Name", fNamePh: "e.g. Work Ultra", fSub: "Note or email (optional)", fSubPh: "user@gmail.com",
     fPlan: "Plan", planAuto: "Auto", fShare: "Share chat history, projects, and skills",
-    fLim5h: "5-hour limit", fLim7d: "7-day limit", fLimPh: "Default {n}",
-    fLimHint: "Model calls, estimated. Leave blank to use the plan default.", errLimit: "Limits must be whole numbers above 0.",
-    estimate: "Estimated", estimateTip: "Usage and limits are estimated from Antigravity's logs on this PC; not Google's official quota.",
-    win5h: "5 hours", win7d: "7 days", winTip: "{s} of ~{l} model calls in {w} (estimate)",
-    fall7d: "{p}% in {r}", fall7dTip: "Rolling 7-day estimate from this PC's logs: by then the oldest calls have left the window. Not Google's weekly quota reset.",
-    stRunning: "Running", stIdle: "Idle", stNear: "Near limit", stLimit: "At est. limit",
+    estimate: "Estimated", estimateTip: "Bars marked Estimate come from Antigravity's logs on this PC; not Google's official quota. Bars marked Official are read with Google's agy CLI for the account it is signed into.",
+    grpClaude: "Claude/GPT", grpGemini: "Gemini", grpClaudeShort: "Claude", grpGeminiShort: "Gemini", win5h: "5h", win7d: "Week", win5hLong: "5-hour", win7dLong: "weekly",
+    qDisabled: "Disabled", qDisabledShort: "Off", qTip: "{g} {w}: {p}", qUsed: "{p}% used", qResets: "resets in {r}",
+    srcOfficial: "Official", srcEstimate: "Estimate",
+    srcOfficialSince: "Official as of {at}, plus estimate since", srcOfficialTip: "Google's own numbers, read with the official agy CLI (the account agy is signed into), plus this app's estimate of use since the last read.",
+    srcEstimateTip: "Estimated from this PC's logs (token cost in Google's fixed 5-hour and weekly windows).",
+    agyToggle: "Read quota with official agy",
+    stRunning: "Running", stIdle: "Idle", stNear: "Near limit", stLimit: "At limit",
     cancel: "Cancel", save: "Save", openSignIn: "Open & sign in", errName: "Enter an account name.", errMasked: "That is a masked name. Type the real name.",
     fNameIdHint: "Privacy mode is on: the name you type becomes this account's identifier and is shown masked afterwards.",
     delTitle: "Remove {n}?", hideTitle: "Hide {n}?",
@@ -494,8 +501,8 @@ const I18N = {
     ultra: "Ultra", pro: "Pro", running: "运行中", active: "使用中", idle: "空闲", separate: "独立聊天",
     notSignedIn: "未登录", primary: "主账号", pidTip: "进程 ID {p}",
     switchBtn: "切换", switching: "切换中…", signIn: "登录",
-    use5h: "5 小时内 {t} 次提问 · {s} 次调用 · {k} tok", resetsIn: "{r}后重置",
-    idle5h: "近 5 小时无调用", idle5hToday: "近 5 小时无调用 · 今日 {k} tok",
+    use5h: "近 5 小时活动：{t} 次提问 · {s} 次调用 · {k} tok", resetsIn: "{r}后重置",
+    idle5h: "近 5 小时活动：无", idle5hToday: "近 5 小时活动：无 · 今日 {k} tok",
     durHM: "{h}小时{m}分", durM: "{m}分钟", durHMs: "{h}时{m}分", durMs: "{m}分", durDHs: "{d}天{h}时",
     footerDefault: "共享聊天记录已开启", restore: "恢复主账号 ↺", folder: "配置文件夹 ↗",
     menuEdit: "编辑账号…", menuClose: "关闭窗口", menuRelogin: "换一个 Google 账号登录…",
@@ -504,12 +511,14 @@ const I18N = {
     sheetDesc: "会打开一个新的 Antigravity 窗口，在浏览器里用 Google 登录。聊天记录和技能在各账号间共享。",
     fName: "名称", fNamePh: "例如：工作 Ultra", fSub: "备注或邮箱（可选）", fSubPh: "user@gmail.com",
     fPlan: "套餐", planAuto: "自动", fShare: "共享聊天记录、项目和技能",
-    fLim5h: "5 小时上限", fLim7d: "7 天上限", fLimPh: "默认 {n}",
-    fLimHint: "按模型调用次数估算。留空则用套餐默认值。", errLimit: "上限须为大于 0 的整数。",
-    estimate: "估算", estimateTip: "用量和上限基于本机 Antigravity 日志估算，非 Google 官方额度。",
-    win5h: "5 小时", win7d: "近 7 天", winTip: "{w}内 {s} / 约 {l} 次调用（估算）",
-    fall7d: "{r}后 → {p}%", fall7dTip: "基于本机日志的滚动 7 天估算：届时最早的一批调用滑出窗口。不是 Google 的周额度重置时间。",
-    stRunning: "运行中", stIdle: "空闲", stNear: "接近上限", stLimit: "已达估算上限",
+    estimate: "估算", estimateTip: "标「估算」的用量来自本机 Antigravity 日志，非 Google 官方额度；标「官方」的由 Google 官方 agy 命令行为其登录的账号读取。",
+    grpClaude: "Claude/GPT", grpGemini: "Gemini", grpClaudeShort: "Claude", grpGeminiShort: "Gemini", win5h: "5h", win7d: "本周", win5hLong: "5 小时", win7dLong: "每周",
+    qDisabled: "已停用", qDisabledShort: "停用", qTip: "{g} {w}：{p}", qUsed: "已用 {p}%", qResets: "{r}后重置",
+    srcOfficial: "官方", srcEstimate: "估算",
+    srcOfficialSince: "官方数据（{at}）+ 之后的估算", srcOfficialTip: "Google 官方数据，由官方 agy 命令行读取（agy 当前登录的账号），加上本应用对上次读取之后用量的估算。",
+    srcEstimateTip: "基于本机日志估算（按 token 成本计入 Google 固定的 5 小时与每周窗口）。",
+    agyToggle: "用官方 agy 查询额度",
+    stRunning: "运行中", stIdle: "空闲", stNear: "接近上限", stLimit: "已达上限",
     cancel: "取消", save: "保存", openSignIn: "打开并登录", errName: "请输入账号名称。", errMasked: "这是打码后的名称，请输入真实名称。",
     fNameIdHint: "隐私模式已开启：名称会成为账号标识，保存后列表中显示为打码。",
     delTitle: "移除 {n}？", hideTitle: "隐藏 {n}？",
@@ -534,6 +543,7 @@ const I18N = {
 };
 
 const ICON = {
+  gauge: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.3 11.6a5.9 5.9 0 1 1 11.4 0"/><path d="M8 11.2l2.7-3.6"/><circle cx="8" cy="11.4" r=".9" fill="currentColor" stroke="none"/></svg>',
   refresh: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.2 6.2A5.4 5.4 0 0 0 3.1 5M2.8 9.8A5.4 5.4 0 0 0 12.9 11"/><path d="M13.4 2.6v3.6H9.8M2.6 13.4V9.8h3.6"/></svg>',
   tray: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v7M5 6.7 8 9.7l3-3"/><path d="M2.8 10.5v1.6c0 .8.6 1.4 1.4 1.4h7.6c.8 0 1.4-.6 1.4-1.4v-1.6"/></svg>',
   min: '<svg viewBox="0 0 10 10"><rect x="0" y="4.4" width="10" height="1.3" rx=".65" fill="currentColor"/></svg>',
@@ -591,7 +601,8 @@ function applyPrefs() {
   tb.title = t("theme") + ": " + t(themeKey);
   tb.setAttribute("aria-label", tb.title);
   applyPrivacyButton();
-  if (typeof ddSyncLabel === "function" && document.getElementById("inpTier")) { ddSyncLabel(); syncLimitPlaceholders(); }
+  applyAgyButton();
+  if (typeof ddSyncLabel === "function" && document.getElementById("inpTier")) ddSyncLabel();
   if (state) render(state);
 }
 /* ===== privacy mode: the host owns the switch and sends names already masked; the page only reflects it ===== */
@@ -614,6 +625,18 @@ function togglePrivacy() {
   privacyIntent = next;
   document.documentElement.classList.toggle("priv-pending", next);
   sendCmd("setPrivacy", { enabled: next });
+}
+/* "Read quota with official agy": the host owns the setting (config); off = it never starts agy */
+let agyOn = true;
+function applyAgyButton() {
+  const b = document.getElementById("btnAgy");
+  b.innerHTML = ICON.gauge;
+  b.setAttribute("aria-pressed", String(agyOn));
+  b.title = t("agyToggle"); b.setAttribute("aria-label", b.title);
+}
+function toggleAgy() {
+  agyOn = !agyOn; applyAgyButton();
+  sendCmd("setQuotaSource", { official: agyOn });
 }
 function cycleTheme() { prefs.theme = { system: "light", light: "dark", dark: "system" }[prefs.theme] || "system"; applyPrefs(); persistPrefs(); }
 function toggleLang() { prefs.language = lang() === "zh" ? "en" : "zh"; applyPrefs(); persistPrefs(); }
@@ -667,19 +690,34 @@ function roundPct(v) {
 function pctLevel(p) {
   return p >= 100 ? "crit" : p >= 80 ? "warn" : "ok";
 }
-/* One estimate bar. pct and level arrive already rounded/graded by the host (UsageLimits), so label and
-   colour never disagree; the page only clamps the bar width. */
-function usageLine(winKey, pct, level, steps, limit, resetMin, fall) {
-  const p = Math.max(0, Number(pct) || 0);
-  const width = p > 0 ? Math.max(3, Math.min(100, p)) : 0;
-  // 7 days: when the oldest batch of calls leaves the rolling window and what the bar reads then (host: UsageLimits.Falloff7d)
-  const falls = fall && steps > 0 && fall.min > 0;
-  const fallText = falls ? t("fall7d", { r: fmtDur(fall.min, true), p: Math.max(0, Number(fall.pct) || 0) }) : "";
-  const rst = falls ? `<span class="u-rst u-fall">${esc(fallText)}</span>`
-    : resetMin > 0 ? `<span class="u-rst">${esc(fmtDur(resetMin, true))}</span>` : "";
-  const tip = t("winTip", { s: steps || 0, l: limit || 0, w: t(winKey) }) + (falls ? " · " + fallText + ". " + t("fall7dTip") : "");
-  return `<div class="u-line ${esc(level || "ok")}${p === 0 ? " zero" : ""}${falls ? " has-fall" : ""}" title="${esc(tip)}"><div class="u-top"><span class="u-lbl">${esc(t(winKey))}</span><b>${p}%</b>${rst}</div><div class="u-bar"><i style="width:${width}%"></i></div></div>`;
+/* One bar of one group. pct, level and reset minutes arrive rounded/graded by the host (UsageLimits), so label and
+   colour never disagree; the page only clamps the bar width. A disabled 5h bucket (weekly limit hit) reads "Disabled". */
+const GROUP_KEY = { claudeGpt: "grpClaude", gemini: "grpGemini" };
+// An official bar = Google's number at the read plus this app's estimate since; the tooltip says when it was read.
+function officialAt(ageMin) {
+  const d = new Date(Date.now() - Math.max(0, Number(ageMin) || 0) * 60000);
+  return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
 }
+function quotaCell(group, winKey, pct, level, resetMin, disabled, official, ageMin) {
+  const p = disabled ? 100 : Math.max(0, Number(pct) || 0);
+  const width = p > 0 ? Math.max(3, Math.min(100, p)) : 0;
+  const rst = !disabled && resetMin > 0 ? fmtDur(resetMin, true) : "";
+  const tip = [t("qTip", { g: t(GROUP_KEY[group] || "grpGemini"), w: t(winKey + "Long"), p: disabled ? t("qDisabled") : t("qUsed", { p }) }),
+    rst ? t("qResets", { r: rst }) : "",
+    official ? (ageMin >= 0 ? t("srcOfficialSince", { at: officialAt(ageMin) }) : t("srcOfficial")) : t("srcEstimate")].filter(Boolean).join(" · ");
+  return `<div class="u-line ${esc(disabled ? "crit" : level || "ok")}${p === 0 ? " zero" : ""}${disabled ? " off" : ""}${official ? " official" : ""}" data-win="${winKey}" title="${esc(tip)}">`
+    + `<div class="u-top"><span class="u-lbl">${esc(t(winKey))}</span><b>${disabled ? `<span class="q-full">${esc(t("qDisabled"))}</span><span class="q-short">${esc(t("qDisabledShort"))}</span>` : esc(p + "%")}</b>${rst ? `<span class="u-rst">${esc(rst)}</span>` : ""}</div>`
+    + `<div class="u-bar"><i style="width:${width}%"></i></div></div>`;
+}
+const QUOTA_EMPTY = [{ group: "claudeGpt" }, { group: "gemini" }];
+function quotaGrid(a) {
+  const groups = a.quota && a.quota.length ? a.quota : QUOTA_EMPTY;
+  // narrow windows show the short group name and drop the reset text (it stays in the tooltip)
+  return `<div class="r-usage">${groups.map(q => `<span class="q-grp" data-group="${esc(q.group)}"><span class="q-full">${esc(t(GROUP_KEY[q.group] || "grpGemini"))}</span><span class="q-short">${esc(t((GROUP_KEY[q.group] || "grpGemini") + "Short"))}</span></span>`
+    + quotaCell(q.group, "win5h", q.pct5h, q.level5h, q.reset5hMinutes, !!q.disabled5h, !!q.official5h, q.officialAge5hMinutes ?? -1)
+    + quotaCell(q.group, "win7d", q.pct7d, q.level7d, q.reset7dMinutes, false, !!q.official7d, q.officialAge7dMinutes ?? -1)).join("")}</div>`;
+}
+function isOfficial(a) { return !!(a.quota && a.quota.some(q => q.official5h || q.official7d)); }
 function usage(a) {
   const has = a.steps5h > 0 || a.turns5h > 0;
   return {
@@ -770,6 +808,7 @@ function render(s) {
   document.getElementById("count").textContent = total;
   document.getElementById("lpHead").style.display = total ? "flex" : "none";
   document.getElementById("btnRestore").style.display = s.hideDefaultProfile ? "inline-flex" : "none";
+  if (typeof s.readQuotaWithAgy === "boolean" && s.readQuotaWithAgy !== agyOn) { agyOn = s.readQuotaWithAgy; applyAgyButton(); }
   renderStatus(s);
 
   const list = document.getElementById("list");
@@ -798,16 +837,18 @@ function render(s) {
     else if (!a.isAuthenticated) act = `<button class="b-primary" ${dis} data-act="switch" data-id="${id}">${esc(t("signIn"))}</button>`;
     else if (a.isSoleActive) act = `<span class="active-mark"><i></i>${esc(t("active"))}</span>`;
     else act = `<button class="b-soft" ${dis} data-act="switch" data-id="${id}">${esc(t("switchBtn"))}</button>`;
-    const meter = `<div class="r-usage">${usageLine("win5h", a.pct5h, a.level5h, a.steps5h, a.limit5h, a.resetMinutes)}${usageLine("win7d", a.pct7d, a.level7d, a.steps7d, a.limit7d, 0, { min: a.falloff7dMinutes, pct: a.falloff7dPct })}</div>`;
+    const meter = quotaGrid(a);
+    const off = isOfficial(a);
+    const src = `<span class="src${off ? " official" : ""}" title="${esc(t(off ? "srcOfficialTip" : "srcEstimateTip"))}">${esc(t(off ? "srcOfficial" : "srcEstimate"))}</span>`;
     const stKey = { running: "stRunning", near: "stNear", limit: "stLimit" }[a.usageStatus] || "stIdle";
-    const pill = `<span class="st st-${esc(a.usageStatus || "idle")}"><i></i>${esc(t(stKey))}</span>`;
+    const pill = `<span class="st st-${esc(a.usageStatus || "idle")}" title="${esc(t(stKey))}"><i></i><span class="st-t">${esc(t(stKey))}</span></span>`;
     const pidTip = a.pids && a.pids.length ? ` title="${esc(t("pidTip", { p: a.pids.join(", ") }))}"` : "";
     return `<div class="row ${a.isRunning ? "running" : ""}">
       <div class="av" style="--av:var(--av-${slots[a.id]})" aria-hidden="true">${esc(a.initials)}${a.isRunning ? '<span class="run"></span>' : ""}</div>
       <div class="r-body">
         <div class="r-title"><span class="r-name"${pidTip}>${esc(a.displayName)}</span><span class="tier ${a.tierBadge === "ULTRA" ? "ultra" : ""}">${esc(tierText(a))}</span>
           <span class="r-meta">${esc(meta.join(" · "))}</span></div>
-        <div class="r-sub">${!a.isAuthenticated ? `<span class="flag"><i></i>${esc(t("notSignedIn"))}</span>` : pill}<span class="r-sub-t">${esc(u.has ? u.left : u.idle)}</span></div>
+        <div class="r-sub">${!a.isAuthenticated ? `<span class="flag"><i></i>${esc(t("notSignedIn"))}</span>` : pill}${src}<span class="r-sub-t">${esc(u.has ? u.left : u.idle)}</span></div>
       </div>
       ${meter}
       <div class="r-act">${act}</div>
@@ -922,7 +963,6 @@ function openAddSheet() {
   document.getElementById("sheetDesc").style.display = "block";
   document.getElementById("inpName").value = t("accountN", { n: ((state && state.accounts.length) || 0) + 1 });
   document.getElementById("inpSub").value = ""; ddSet("");
-  setLimitInputs(null, null, "");
   document.getElementById("chkShare").checked = true;
   document.getElementById("shareWrap").style.display = "flex";
   document.getElementById("btnOpenSignIn").style.display = "inline-flex";
@@ -948,7 +988,6 @@ function openEditSheet(id) {
     document.getElementById("inpSub").value = isAutoBoilerplateSubtitle(a.rawSubtitle) ? "" : a.rawSubtitle;
   }
   ddSet(a.tierOverride || "");
-  setLimitInputs(a.limit5hOverride, a.limit7dOverride, a.tierBadge);
   document.getElementById("chkShare").checked = !!a.isSharedChats;
   document.getElementById("shareWrap").style.display = a.isDefaultProfile ? "none" : "flex";
   document.getElementById("btnOpenSignIn").style.display = "none";
@@ -968,15 +1007,11 @@ function saveAccount(openAndSignIn) {
   if (!name) { showErr(t("errName")); return; }
   // never send a mask as a name (the host refuses it too: StatusMessage.NameIsMask)
   if (/^[\s•]+$/.test(name) || /•{3}/.test(name)) { showErr(t("errMasked")); return; }
-  const lim5 = document.getElementById("inpLim5h").value.trim(), lim7 = document.getElementById("inpLim7d").value.trim();
-  if ([lim5, lim7].some(v => v && !/^[1-9][0-9]*$/.test(v))) { showErr(t("errLimit")); return; }
   sendCmd("saveAccount", {
     editingId,
     name,
     subtitle: document.getElementById("inpSub").value.trim(),
     tierOverride: ddValue,
-    limit5h: lim5,
-    limit7d: lim7,
     shareChats: document.getElementById("chkShare").checked,
     openAndSignIn: !!openAndSignIn
   });
@@ -1001,24 +1036,8 @@ function confirmDelete() {
 let ddValue = "", ddActive = -1;
 const ddBtn = document.getElementById("inpTier"), ddList = document.getElementById("ddTierList");
 const ddOpts = () => [...ddList.querySelectorAll(".dd-opt")];
-/* limit fields: blank = plan default, shown as the placeholder for the plan currently picked */
-let limitTierFallback = "";
-function setLimitInputs(v5, v7, tierBadge) {
-  document.getElementById("inpLim5h").value = v5 ? String(v5) : "";
-  document.getElementById("inpLim7d").value = v7 ? String(v7) : "";
-  limitTierFallback = tierBadge || "";
-  syncLimitPlaceholders();
-}
-function syncLimitPlaceholders() {
-  const d = (state && state.limitDefaults) || null;
-  const ultra = (ddValue || limitTierFallback) === "ULTRA";
-  const n5 = d ? (ultra ? d.ultra5h : d.pro5h) : "", n7 = d ? (ultra ? d.ultra7d : d.pro7d) : "";
-  document.getElementById("inpLim5h").placeholder = n5 ? t("fLimPh", { n: n5 }) : "";
-  document.getElementById("inpLim7d").placeholder = n7 ? t("fLimPh", { n: n7 }) : "";
-}
 function ddSet(v) {
   ddValue = v;
-  if (document.getElementById("inpLim5h")) syncLimitPlaceholders();
   ddOpts().forEach(o => o.setAttribute("aria-selected", String(o.dataset.value === v)));
   ddSyncLabel();
 }
@@ -1146,6 +1165,7 @@ function setMaximized(m) {
 document.getElementById("btnLang").addEventListener("click", toggleLang);
 document.getElementById("btnTheme").addEventListener("click", cycleTheme);
 document.getElementById("btnPrivacy").addEventListener("click", togglePrivacy);
+document.getElementById("btnAgy").addEventListener("click", toggleAgy);
 document.getElementById("btnReveal").addEventListener("click", () => setObscured(!document.getElementById("inpName").classList.contains("obscured")));
 
 /* ===== boot ===== */

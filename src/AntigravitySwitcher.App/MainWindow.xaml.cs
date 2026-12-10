@@ -19,6 +19,8 @@ public partial class MainWindow : Window
     private readonly SwitcherEngine _engine;
     private readonly WindowsProcessController _processController;
     private readonly DispatcherTimer _pollTimer;
+    // Official quota for the account agy is signed into: one background read at a time, at most every 5 minutes.
+    private readonly OfficialQuotaReader _officialQuota;
 
     private TrayIconService? _trayService;
     private string _logoDataUri = string.Empty;
@@ -63,6 +65,10 @@ public partial class MainWindow : Window
 
         _processController = new WindowsProcessController();
         _engine = new SwitcherEngine(configPath, profilesRoot, defaultExe, _processController);
+        _officialQuota = new OfficialQuotaReader(new AgyProcessRunner(), AgyLocator.FindOnThisMachine, AgyVersionProbe.Probe, log: App.LogNote)
+        {
+            Enabled = _engine.Config.ReadQuotaWithAgy,
+        };
         Title = Strings.WindowTitle;
         // First-paint guess only; the page's resolvedTheme takes over at uiReady.
         _isDarkTheme = UiLocalization.ResolveHostDark(null, _engine.Config.Theme, IsWindowsAppsLightTheme());
@@ -335,7 +341,19 @@ public partial class MainWindow : Window
                 case "refresh":
                     _engine.ReloadProfilesFromDisk();
                     _status = StatusMessage.Refreshed();
+                    // a manual refresh may read the official quota once more (still one read at a time)
+                    _ = _officialQuota.TryStart(_engine.Config.Profiles.ToList(), manual: true);
                     await RefreshDashboardAsync();
+                    break;
+
+                case "setQuotaSource":
+                    if (root.TryGetProperty("official", out var oq) && (oq.ValueKind == JsonValueKind.True || oq.ValueKind == JsonValueKind.False))
+                    {
+                        _engine.SetReadQuotaWithAgy(oq.GetBoolean());
+                        // off: no agy process is started from now on (the reader checks this before every launch)
+                        _officialQuota.Enabled = _engine.Config.ReadQuotaWithAgy;
+                        await RefreshDashboardAsync();
+                    }
                     break;
 
                 case "switchProfile":
@@ -430,9 +448,8 @@ public partial class MainWindow : Window
         string subtitle = root.TryGetProperty("subtitle", out var sb) ? (sb.GetString()?.Trim() ?? string.Empty) : string.Empty;
         string tierOverride = root.TryGetProperty("tierOverride", out var tr) ? (tr.GetString()?.Trim() ?? string.Empty) : string.Empty;
         bool shareChats = !root.TryGetProperty("shareChats", out var sc) || sc.GetBoolean();
-        // Estimated allowances typed by the user; blank or invalid = tier default (never fetched from Google).
-        int? limit5h = UsageLimits.ParseCustom(root.TryGetProperty("limit5h", out var l5) ? l5.ToString() : null);
-        int? limit7d = UsageLimits.ParseCustom(root.TryGetProperty("limit7d", out var l7) ? l7.ToString() : null);
+        // The per-account 5h/7d call limits (AGS-4) no longer fit the cost-based quota: the form no longer sends them
+        // and the stored Steps5hLimit/Steps7dLimit stay in the config untouched (AGS-6).
         // The page no longer picks an accent (avatar colour is derived from the account id);
         // keep whatever the host already stores, and a neutral default for new slots.
         string? accentHex = root.TryGetProperty("accentHex", out var ac) && ac.ValueKind == JsonValueKind.String
@@ -455,7 +472,6 @@ public partial class MainWindow : Window
                 return;
             }
             _engine.UsageTracker.SetTierOverride(created.Id, tierOverride);
-            _engine.SetUsageLimits(created.Id, limit5h, limit7d);
             if (openAndSignIn)
             {
                 await Task.Run(async () => await _engine.SwitchToProfileAsync(created.Id));
@@ -478,7 +494,6 @@ public partial class MainWindow : Window
             }
             _engine.UpdateProfile(editingId, name, subtitle, accentHex ?? existing.AccentHex);
             _engine.UsageTracker.SetTierOverride(editingId, tierOverride);
-            _engine.SetUsageLimits(editingId, limit5h, limit7d);
             if (!existing.IsDefaultProfile && _engine.IsSharedChatsEnabled(existing) != shareChats)
             {
                 _status = StatusMessage.UpdatingShare(name);
@@ -505,6 +520,13 @@ public partial class MainWindow : Window
         var busyId = _busyProfileId;
         var status = _status;
         var prefs = CurrentPreferences();
+        // The poll never waits for agy: it may start one background read (throttled inside) and uses the last good one.
+        _officialQuota.Enabled = _engine.Config.ReadQuotaWithAgy;
+        _ = _officialQuota.TryStart(profiles);
+        var quotaInputs = new QuotaInputs(
+            new Dictionary<string, double>(_engine.Config.QuotaCalibration ?? new Dictionary<string, double>()),
+            _officialQuota.Current());
+        var readQuotaWithAgy = _engine.Config.ReadQuotaWithAgy;
         var result = await Task.Run(() =>
         {
             var runningMap = _engine.GetRunningPidsByProfileId();
@@ -514,7 +536,7 @@ public partial class MainWindow : Window
                 _engine.UsageTracker.RecordActiveHeartbeat(activeIds);
             }
 
-            var usageSnap = _engine.UsageTracker.ComputeSnapshot(profiles);
+            var usageSnap = _engine.UsageTracker.ComputeSnapshot(profiles, quota: quotaInputs);
             var state = DashboardStateBuilder.Build(new DashboardInputs(
                 Profiles: profiles,
                 RunningPids: runningMap,
@@ -527,9 +549,13 @@ public partial class MainWindow : Window
                 BusyProfileId: busyId,
                 HideDefaultProfile: _engine.Config.HideDefaultProfile,
                 Status: status,
-                Preferences: prefs));
-            return (runningMap, state);
+                Preferences: prefs,
+                ReadQuotaWithAgy: readQuotaWithAgy));
+            return (runningMap, state, samples: usageSnap.CalibrationSamples);
         });
+
+        // limits measured from a new official reading become the tier's calibrated limits (saved in the config)
+        _engine.ApplyQuotaCalibration(result.samples);
 
         _trayService?.SetPrivacy(prefs.PrivacyMode);
         _trayService?.UpdateMenu(profiles, result.runningMap);

@@ -11,10 +11,13 @@ public sealed class AccountProfile
     public bool IsDefaultProfile { get; set; }
     public string RootPath { get; set; } = string.Empty;
 
-    /// <summary>User-set estimate of this account's 5-hour model-call allowance; null = tier default (see UsageLimits).</summary>
+    /// <summary>
+    /// Legacy (AGS-4/5): a user-set 5-hour allowance in model calls. Quota is counted in token cost since AGS-6, so the
+    /// value is IGNORED and no longer editable, but it is kept in the config as written (the change can be reversed).
+    /// </summary>
     public int? Steps5hLimit { get; set; }
 
-    /// <summary>User-set estimate of this account's 7-day model-call allowance; null = tier default (see UsageLimits).</summary>
+    /// <summary>Legacy (AGS-4/5): a user-set 7-day allowance in model calls. Ignored since AGS-6; kept as written.</summary>
     public int? Steps7dLimit { get; set; }
 
     [JsonIgnore]

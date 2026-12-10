@@ -6,18 +6,22 @@
   const key = (el, k, extra = {}) => el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...extra }));
   const desc = el => !el ? null : el.id ? "#" + el.id : (el.dataset && el.dataset.act ? `${el.dataset.act}:${el.dataset.id || ""}` : el.tagName.toLowerCase() + "." + el.className);
 
+  // one model group of a row, as DashboardStateBuilder sends it (AGS-6)
+  const Q = (group, extra = {}) => Object.assign({
+    group, pct5h: 0, level5h: "ok", reset5hMinutes: 0, disabled5h: false, official5h: false,
+    pct7d: 0, level7d: "ok", reset7dMinutes: 0, official7d: false
+  }, extra);
   const ACC = (id, name, extra = {}) => Object.assign({
     id, displayName: name, rawSubtitle: "", initials: name.slice(0, 2).toUpperCase(), accentHex: "#000", rootPath: "",
     isDefaultProfile: false, isRunning: false, isSoleActive: false, isAuthenticated: true, isSharedChats: true, pids: [],
     tierBadge: "PRO", tierOverride: "", turns5h: 0, steps5h: 0, tokens5h: 0, tokens24h: 0, loadPercent5h: 0, resetMinutes: 0,
-    steps7d: 0, tokens7d: 0, limit5h: 120, limit7d: 1920, pct5h: 0, pct7d: 0, level5h: "ok", level7d: "ok", usageStatus: "idle",
-    limit5hOverride: null, limit7dOverride: null, avatarSeed: 0, falloff7dMinutes: 0, falloff7dPct: 0
+    steps7d: 0, tokens7d: 0, usageStatus: "idle", avatarSeed: 0, quota: [Q("claudeGpt"), Q("gemini")]
   }, extra);
   const STATE = (accounts, privacy, extra = {}) => ({ type: "state", payload: Object.assign({
     logoDataUri: "", activeNames: [], hasActiveSession: false, isBusy: false, busyProfileId: null, hideDefaultProfile: false,
     activeContextTokens: 0, contextBudgetPercent: 0, activeCacheHitPercent: 0, totalTokens24h: 0, totalTurns24h: 0, status: null,
     prefs: { language: "en", theme: "dark", resolvedLanguage: "en", privacyMode: !!privacy }, accounts,
-    limitDefaults: { pro5h: 120, pro7d: 1920, ultra5h: 350, ultra7d: 5600 }
+    readQuotaWithAgy: true
   }, extra) });
 
   const PLAIN = [
@@ -216,22 +220,51 @@
     return { before, focusInList };
   };
 
-  // 7-day falloff next to the 7-day percentage (only with usage), plus the rolling-window tooltip sentence.
-  S.falloff = async () => {
+  // AGS-6: both groups per row (Claude/GPT first), official vs estimate, a disabled 5h bucket, fixed-window resets,
+  // the pill judging the worst bar, and the usage grid never making a row taller than its text column.
+  S.quota = async () => {
     const accs = [
-      ACC("a1", "Casey", { steps7d: 1229, pct7d: 64, falloff7dMinutes: 2 * 1440 + 5 * 60 + 7, falloff7dPct: 61 }),
-      ACC("a2", "Robin", { steps7d: 0, pct7d: 0, falloff7dMinutes: 0, falloff7dPct: 0 }),
+      ACC("a1", "Casey", { usageStatus: "limit", quota: [
+        Q("claudeGpt", { pct5h: 100, level5h: "crit", disabled5h: true, official5h: true, pct7d: 100, level7d: "crit", reset7dMinutes: 22 * 60 + 8, official7d: true }),
+        Q("gemini", { pct5h: 0, official5h: true, pct7d: 96, level7d: "crit", reset7dMinutes: 23 * 60 + 38, official7d: true }),
+      ] }),
+      ACC("a2", "Robin", { usageStatus: "near", quota: [
+        Q("claudeGpt", { pct5h: 34, reset5hMinutes: 187, pct7d: 41, reset7dMinutes: 6 * 1440 + 19 * 60 }),
+        Q("gemini", { pct5h: 12, reset5hMinutes: 64, pct7d: 84, level7d: "warn", reset7dMinutes: 2 * 1440 + 5 * 60 }),
+      ] }),
+      ACC("a3", "Sam", { quota: [] }),
     ];
-    const read = () => [...document.querySelectorAll("#list .row")].map(row => {
-      const l7 = row.querySelectorAll(".u-line")[1];
-      const f = l7.querySelector(".u-fall");
-      return { fall: f ? f.textContent : null, title: l7.getAttribute("title"), pct: l7.querySelector("b").textContent };
-    });
+    const read = () => [...document.querySelectorAll("#list .row")].map(row => ({
+      groups: [...row.querySelectorAll(".q-grp")].map(g => g.dataset.group + ":" + g.querySelector(".q-full").textContent),
+      cells: [...row.querySelectorAll(".u-line")].map(l => ({
+        win: l.dataset.win, cls: l.className, text: l.querySelector(".u-top").innerText.replace(/\s+/g, ""), title: l.getAttribute("title"),
+        width: l.querySelector(".u-bar i").style.width })),
+      src: row.querySelector(".src").textContent, srcOfficial: row.querySelector(".src").classList.contains("official"),
+      pill: row.querySelector(".st") ? row.querySelector(".st").className : null,
+      rowH: row.offsetHeight, bodyH: row.querySelector(".r-body").offsetHeight, usageH: row.querySelector(".r-usage").offsetHeight,
+    }));
     __deliver(STATE(accs, false)); await tick(20);
     const en = read();
+    const estTip = $(".est").title;
     toggleLang(); await tick(20);
     const zh = read();
-    return { en, zh };
+    return { en, zh, estTip, zhEstTip: $(".est").title, oldFieldsInDom: !!(document.getElementById("inpLim5h") || document.getElementById("inpLim7d") || document.querySelector(".u-fall")) };
+  };
+
+  // AGS-6: the "Read quota with official agy" switch is a pressed/unpressed title-bar button the host owns.
+  S.agyToggle = async () => {
+    __deliver(STATE(PLAIN, false)); await tick(20);
+    const b = $("#btnAgy");
+    const before = { pressed: b.getAttribute("aria-pressed"), label: b.getAttribute("aria-label") };
+    __posted.length = 0; b.click(); await tick(10);
+    const posted = __posted.map(p => ({ action: p.action, official: p.official }));
+    const afterClick = b.getAttribute("aria-pressed");
+    __deliver(STATE(PLAIN, false, { readQuotaWithAgy: true })); await tick(20);   // host still says on: the page follows the host
+    const hostOn = b.getAttribute("aria-pressed");
+    __deliver(STATE(PLAIN, false, { readQuotaWithAgy: false })); await tick(20);
+    const hostOff = b.getAttribute("aria-pressed");
+    toggleLang(); await tick(10);
+    return { before, posted, afterClick, hostOn, hostOff, zhLabel: b.getAttribute("aria-label") };
   };
 
   window.__runScenario = name => {

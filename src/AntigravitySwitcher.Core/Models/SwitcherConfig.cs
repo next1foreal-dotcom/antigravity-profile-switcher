@@ -29,5 +29,14 @@ public sealed class SwitcherConfig
 
     /// <summary>Privacy mode: account names, e-mails and notes are masked everywhere the app shows them.</summary>
     public bool PrivacyMode { get; set; } = false;
+
+    /// <summary>"Read quota with official agy": when off, no agy process is ever started.</summary>
+    public bool ReadQuotaWithAgy { get; set; } = true;
+
+    /// <summary>
+    /// Calibrated quota limits in cost units, keyed "TIER|group|window" (see QuotaCalibration.Key): an exponential
+    /// moving average of the limits measured from official readings. Missing keys use the seeds in UsageLimits.
+    /// </summary>
+    public Dictionary<string, double> QuotaCalibration { get; set; } = new(StringComparer.Ordinal);
     public List<AccountProfile> Profiles { get; set; } = new();
 }

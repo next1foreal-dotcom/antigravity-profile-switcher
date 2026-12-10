@@ -42,7 +42,7 @@ public class PrivacyStateTests
         var c = AccountProfile.CreateIsolated("casey", "Casey", "Casey's laptop", "#38BDF8", @"C:\Vault\Casey");
         var d = AccountProfile.CreateDefault();
         var profiles = new[] { d, a, b, c };
-        var metrics = profiles.ToDictionary(p => p.Id, p => new AccountUsageMetrics(p.Id, "PRO", 1, 10, 1, 1, 1, 0, null, Limit5h: 120, Limit7d: 1920),
+        var metrics = profiles.ToDictionary(p => p.Id, p => new AccountUsageMetrics(p.Id, "PRO", 1, 10, 1, 1, 1, 0, null),
             StringComparer.OrdinalIgnoreCase);
         var running = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase) { ["alex-sample-example-com"] = new() { 4242 } };
         return DashboardStateBuilder.Build(new DashboardInputs(

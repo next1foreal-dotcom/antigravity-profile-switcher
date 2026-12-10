@@ -50,6 +50,7 @@ public class UiContractTests
             "uiReady", "dragWindow", "minimize", "hideToTray", "close", "refresh", "switchProfile",
             "stopProfile", "saveAccount", "reloginProfile", "deleteProfile", "restoreDefault",
             "openVaultFolder", "setPreferences", "toggleMaximize", "reportLayout", "setPrivacy", "revealAccount",
+            "setQuotaSource",
         };
         Assert.Equal(expected.OrderBy(x => x), host.OrderBy(x => x));
     }
@@ -147,6 +148,91 @@ public class UiContractTests
                 Assert.False(text.Contains(b, StringComparison.Ordinal), $"{Path.GetFileName(f)} contains '{b}'");
             // The OAuth marker may be checked for existence or deleted on relogin, never opened or read.
             Assert.DoesNotMatch(@"(ReadAll\w*|OpenRead|OpenText|new\s+FileStream|new\s+StreamReader)\([^;]*(GetOAuthMarkerPath|tokenPath|oauth)", text);
+            // AGS-6: no credential store and no token/credential file, by name, anywhere (agy's own files included).
+            foreach (var b in new[] { "CredRead", "CredEnumerate", "PasswordVault", "oauth_creds", "google_accounts.json", "credentials.json", "id_token", "refresh_token", "access_token" })
+                Assert.False(text.Contains(b, StringComparison.OrdinalIgnoreCase), $"{Path.GetFileName(f)} contains '{b}'");
+        }
+
+        // AGS-6: the usage code starts exactly one kind of process, the official agy, and only from AgyCli.cs.
+        var services = Path.Combine(src, "AntigravitySwitcher.Core", "Services");
+        string[] usageCode = { "AccountUsageTracker.cs", "UsageLimits.cs", "OfficialQuotaReader.cs", "DashboardStateBuilder.cs", "AgyCli.cs" };
+        foreach (var name in usageCode)
+        {
+            var text = File.ReadAllText(Path.Combine(services, name));
+            bool starts = Regex.IsMatch(text, @"ProcessStartInfo|Process\s*\.\s*Start\s*\(|new\s+Process\b|\.\s*Start\s*\(\s*\)");
+            Assert.True(name == "AgyCli.cs" ? starts : !starts, $"{name}: only AgyCli.cs may start a process in the usage code");
+        }
+        // N-4: AgyCli.cs itself has exactly one process start, and it is the ProcessStartInfo built from the fixed
+        // command table (AgyProcessRunner.BuildStartInfo -> AgyCommands.Arguments). Nothing else there starts anything.
+        var cliPath = Path.Combine(services, "AgyCli.cs");
+        var cli = Regex.Replace(File.ReadAllText(cliPath), @"//[^\n]*|/\*.*?\*/", "", RegexOptions.Singleline);
+        // R3-3: whitespace is allowed anywhere in the call ("Process.Start (psi)", "proc . Start ( )")
+        Assert.Single(Regex.Matches(cli, @"\.\s*Start\s*\("));
+        Assert.Single(Regex.Matches(cli, @"proc\.Start\(\)"));
+        Assert.Empty(Regex.Matches(cli, @"Process\s*\.\s*Start\s*\("));
+        Assert.Matches(@"var\s+psi\s*=\s*BuildStartInfo\(agyExePath,\s*command\);\s*using\s+var\s+proc\s*=\s*new\s+Process\s*\{\s*StartInfo\s*=\s*psi\s*\};\s*proc\.Start\(\);?",
+            Regex.Replace(File.ReadAllText(cliPath), @"\s+", " "));
+        Assert.Single(Regex.Matches(cli, @"AgyCommands\.Arguments\("));
+
+        // every process start in the whole app is in a known file, and none of the others mentions agy
+        var starters = files.Where(f => Regex.IsMatch(File.ReadAllText(f), @"ProcessStartInfo|Process\s*\.\s*Start\s*\(|new\s+Process\b"))
+            .Select(Path.GetFileName).OrderBy(x => x).ToArray();
+        Assert.Equal(new[] { "AgyCli.cs", "MainWindow.xaml.cs", "SharedWorkspaceLinker.cs", "WindowsProcessController.cs" }, starters);
+        foreach (var f in files.Where(f => Path.GetFileName(f) != "AgyCli.cs" && starters.Contains(Path.GetFileName(f))))
+            Assert.DoesNotMatch(@"(?i)agy\.exe|""agy""|AgyCommands\.|AgyCommand\.|AgyProcessRunner\.BuildStartInfo", File.ReadAllText(f));
+        // no way around the checks above by building names at run time: no Process type by reflection, no "agy" or
+        // ".exe" glued together from pieces, anywhere in the app
+        foreach (var f in files)
+            Assert.DoesNotMatch(@"GetType\(\s*""System\.Diagnostics|Activator\.CreateInstance\([^)]*Process|(?i)""a""\s*\+\s*""gy|""agy""\s*\+|\+\s*""\.exe""", File.ReadAllText(f));
+    }
+
+    /// <summary>
+    /// AGS-6 hard constraint: agy is only ever started with exactly <c>login --status</c> or <c>usage --json</c>.
+    /// Static on purpose (it must never start agy to check): the command table holds exactly those two sets, the
+    /// enum has exactly two values, the arguments reach the process only through that table, and no other
+    /// command-line flag is written anywhere in AgyCli.cs.
+    /// </summary>
+    [Fact]
+    public void AgyIsOnlyEverStartedWithLoginStatusOrUsageJson()
+    {
+        var path = Path.Combine(RepoRoot, "src", "AntigravitySwitcher.Core", "Services", "AgyCli.cs");
+        var code = Regex.Replace(File.ReadAllText(path), @"//[^\n]*|/\*.*?\*/", "", RegexOptions.Singleline);
+
+        var enumBody = Regex.Match(code, @"enum\s+AgyCommand\s*\{([^}]*)\}");
+        Assert.True(enumBody.Success, "AgyCommand enum not found");
+        Assert.Equal(new[] { "LoginStatus", "UsageJson" }, enumBody.Groups[1].Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
+        var table = Regex.Match(code, @"IReadOnlyList<string>\s+Arguments\(AgyCommand command\)\s*=>\s*command\s+switch\s*\{(.*?)\};", RegexOptions.Singleline);
+        Assert.True(table.Success, "AgyCommands.Arguments table not found");
+        var sets = Regex.Matches(table.Groups[1].Value, @"new\s*(?:string)?\[\]\s*\{([^}]*)\}")
+            .Select(m => string.Join(" ", Regex.Matches(m.Groups[1].Value, "\"([^\"]*)\"").Select(x => x.Groups[1].Value)))
+            .ToArray();
+        Assert.Equal(new[] { "login --status", "usage --json" }, sets);
+        var arms = table.Groups[1].Value.Split("=>").Length - 1;
+        Assert.Equal(3, arms);                                     // two commands + the refusing default arm
+        Assert.Contains("throw new ArgumentOutOfRangeException", table.Groups[1].Value);
+
+        // arguments reach the process only through the table: one ArgumentList.Add, fed by Arguments(command)
+        Assert.Single(Regex.Matches(code, @"ArgumentList\.Add\("));
+        Assert.Matches(@"var\s+args\s*=\s*AgyCommands\.Arguments\(command\);[\s\S]*foreach\s*\(var\s+a\s+in\s+args\)\s*psi\.ArgumentList\.Add\(a\);", code);
+        Assert.DoesNotMatch(@"\.Arguments\s*=|Arguments\s*=\s*[$""]|ProcessStartInfo\([^)]*,|Process\.Start\(", code);
+        Assert.Single(Regex.Matches(code, @"new\s+ProcessStartInfo\("));
+        Assert.Single(Regex.Matches(code, @"new\s+Process\s*\{"));
+
+        // no other flag or sub-command is spelled anywhere in the file
+        var flags = Regex.Matches(code, "\"(-{1,2}[A-Za-z][\\w-]*)\"").Select(m => m.Groups[1].Value).Distinct().OrderBy(x => x).ToArray();
+        Assert.Equal(new[] { "--json", "--status" }, flags);
+        foreach (var word in new[] { "logout", "version", "update", "upgrade", "auth", "token", "config", "chat", "run", "exec", "serve", "daemon", "--version", "-v" })
+            Assert.DoesNotMatch($"\"{Regex.Escape(word)}\"", code);
+
+        // and nothing else in src names an agy argument set or starts agy by name
+        foreach (var f in Directory.EnumerateFiles(Path.Combine(RepoRoot, "src"), "*.cs", SearchOption.AllDirectories)
+                     .Where(f => !f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar)
+                                 && !f.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar)
+                                 && Path.GetFileName(f) != "AgyCli.cs"))
+        {
+            var text = File.ReadAllText(f);
+            Assert.DoesNotMatch(@"""--status""|""--json""|""usage""\s*,|""login""\s*,", text);
         }
     }
 

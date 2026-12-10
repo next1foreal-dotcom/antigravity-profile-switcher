@@ -131,13 +131,13 @@ public class AccountUsageTrackerTests : IDisposable
     }
 
     [Fact]
-    public void ComputeUsage_CountsTheLastSevenDays_AndAppliesTierOrCustomLimits()
+    public void ComputeUsage_CountsTheLastSevenDays_AndIgnoresLegacyCallLimits()
     {
         var now = new DateTime(2026, 11, 17, 21, 0, 0, DateTimeKind.Utc);
         var profiles = new List<AccountProfile>
         {
             new() { Id = "default", DisplayName = "Main ultra", IsDefaultProfile = true },
-            new() { Id = "custom", DisplayName = "Custom pro", IsDefaultProfile = false, RootPath = Path.Combine(_tempRoot, "Custom"), Steps5hLimit = 4, Steps7dLimit = 10 },
+            new() { Id = "custom", DisplayName = "Custom pro", IsDefaultProfile = false, RootPath = Path.Combine(_tempRoot, "Custom"), Steps5hLimit = 1, Steps7dLimit = 1 },
         };
         var tracker = new AccountUsageTracker(_ledgerPath, _fakeHome);
         // custom was active 3 days ago; default owns everything else
@@ -166,14 +166,18 @@ public class AccountUsageTrackerTests : IDisposable
         Assert.Equal(3, def.Steps7d);
         Assert.Equal(11010, def.Tokens7d);
         Assert.Equal(10000, def.Tokens24h);
-        Assert.Equal(350, def.Limit5h);
-        Assert.Equal(5600, def.Limit7d);
+        // default (Ultra) used 10,000 cost units of Gemini 2 h ago: a 5h window is open, against the Ultra seed
+        var defGem = def.Quota!.Single(q => q.Group == QuotaGroup.Gemini);
+        Assert.Equal(TimeSpan.FromHours(3), defGem.FiveHour.ResetIn);
+        Assert.False(defGem.FiveHour.Official);
 
         Assert.Equal(0, cus.Steps5h);
         Assert.Equal(2, cus.Steps7d);
         Assert.Equal(200, cus.Tokens7d);
-        Assert.Equal(4, cus.Limit5h);
-        Assert.Equal(10, cus.Limit7d);
+        // legacy per-account call limits (1 call) are ignored: 200 cost units is ~0% of a Pro weekly limit
+        var cusGem = cus.Quota!.Single(q => q.Group == QuotaGroup.Gemini);
+        Assert.Equal(0, cusGem.Weekly.Percent);
+        Assert.Equal(0, cusGem.FiveHour.Percent);
         Assert.Equal(10000, snap.TotalTokens24h);
     }
 }

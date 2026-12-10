@@ -10,36 +10,53 @@ public class DashboardStateTests
     private static readonly JsonSerializerOptions CamelCase = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     [Fact]
-    public void Rows_CarryBothWindows_RoundedPercents_LevelsAndStatus()
+    public void Rows_CarryBothGroups_ClaudeGptFirst_AndThePillJudgesTheWorstOfTheFourBars()
     {
         var a = AccountProfile.CreateIsolated("a", "A", "", "#38BDF8", @"C:\Vault\A");
         var b = AccountProfile.CreateIsolated("b", "B", "", "#38BDF8", @"C:\Vault\B");
-        b.Steps5hLimit = 50;
+        var c = AccountProfile.CreateIsolated("c", "C", "", "#38BDF8", @"C:\Vault\C");
+        static QuotaBar Bar(int pct, int? resetMin = null, bool disabled = false, bool official = false) =>
+            new(pct, UsageLimits.Level(pct), resetMin is { } m ? TimeSpan.FromMinutes(m) : null, disabled, official);
         var metrics = new Dictionary<string, AccountUsageMetrics>(StringComparer.OrdinalIgnoreCase)
         {
-            ["a"] = new("a", "PRO", 3, 95, 1, 1, 1, 0, TimeSpan.FromMinutes(30), Steps7d: 300, Tokens7d: 9, Limit5h: 119, Limit7d: 720),
-            ["b"] = new("b", "PRO", 0, 0, 0, 0, 0, 0, null, Steps7d: 730, Tokens7d: 5, Limit5h: 50, Limit7d: 720),
+            // a: Gemini weekly is the one about to run out
+            ["a"] = new("a", "PRO", 3, 95, 1, 1, 1, 0, TimeSpan.FromMinutes(30), Quota: new[]
+            {
+                new GroupQuota(QuotaGroup.ClaudeGpt, Bar(12, 30), Bar(40, 3 * 1440)),
+                new GroupQuota(QuotaGroup.Gemini, Bar(5, 200), Bar(85, 2 * 1440)),
+            }),
+            // b: Google switched the Claude/GPT 5h bucket off (weekly hit)
+            ["b"] = new("b", "PRO", 0, 0, 0, 0, 0, 0, null, Quota: new[]
+            {
+                new GroupQuota(QuotaGroup.ClaudeGpt, Bar(100, disabled: true, official: true), Bar(100, 1440, official: true)),
+                new GroupQuota(QuotaGroup.Gemini, Bar(0, official: true), Bar(96, 1500, official: true)),
+            }),
+            ["c"] = new("c", "PRO", 0, 0, 0, 0, 0, 0, null),
         };
         var running = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase) { ["a"] = new() { 1 } };
         var state = DashboardStateBuilder.Build(new DashboardInputs(
-            new[] { a, b }, running, new UsageSnapshot(metrics, 0, 0, 0, 0, 0), _ => true, _ => true, _ => null,
-            "", false, null, false, null, new UiPreferencesState("system", "system", "en")));
+            new[] { a, b, c }, running, new UsageSnapshot(metrics, 0, 0, 0, 0, 0), _ => true, _ => true, _ => null,
+            "", false, null, false, null, new UiPreferencesState("system", "system", "en"), ReadQuotaWithAgy: false));
 
+        Assert.False(state.ReadQuotaWithAgy);
         var ra = state.Accounts.Single(x => x.Id == "a");
-        Assert.Equal(80, ra.Pct5h);          // 95/119 = 79.8 -> 80
-        Assert.Equal("warn", ra.Level5h);
-        Assert.Equal(42, ra.Pct7d);          // 300/720 = 41.7 -> 42
-        Assert.Equal("ok", ra.Level7d);
-        Assert.Equal("near", ra.UsageStatus);
-        Assert.Equal(300, ra.Steps7d);
-        Assert.Null(ra.Limit5hOverride);
+        Assert.Equal(new[] { "claudeGpt", "gemini" }, ra.Quota!.Select(q => q.Group));
+        Assert.Equal(12, ra.Quota![0].Pct5h);
+        Assert.Equal(30, ra.Quota[0].Reset5hMinutes);
+        Assert.Equal(3 * 1440, ra.Quota[0].Reset7dMinutes);
+        Assert.Equal("warn", ra.Quota[1].Level7d);
+        Assert.False(ra.Quota[1].Official7d);
+        Assert.Equal("near", ra.UsageStatus);          // 85% Gemini weekly, though Claude/GPT is low
 
         var rb = state.Accounts.Single(x => x.Id == "b");
-        Assert.Equal(101, rb.Pct7d);
-        Assert.Equal("crit", rb.Level7d);
+        Assert.True(rb.Quota![0].Disabled5h);
+        Assert.True(rb.Quota[0].Official5h && rb.Quota[0].Official7d);
+        Assert.Equal(0, rb.Quota[0].Reset5hMinutes);
         Assert.Equal("limit", rb.UsageStatus);
-        Assert.Equal(50, rb.Limit5hOverride);
-        Assert.Equal(50, rb.Limit5h);
+
+        var rc = state.Accounts.Single(x => x.Id == "c");
+        Assert.Empty(rc.Quota!);
+        Assert.Equal("idle", rc.UsageStatus);
     }
 
     private static DashboardState BuildSample(StatusMessage? status, bool acc2Running = true)

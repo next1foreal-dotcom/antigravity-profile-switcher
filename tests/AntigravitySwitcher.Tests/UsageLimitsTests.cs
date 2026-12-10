@@ -4,6 +4,7 @@ using Xunit;
 
 namespace AntigravitySwitcher.Tests;
 
+/// <summary>AGS-6: group classification, cost formula, limits, percent/level/status.</summary>
 public class UsageLimitsTests : IDisposable
 {
     private readonly string _tempRoot = Path.Combine(Path.GetTempPath(), "AgLimitsTests_" + Guid.NewGuid().ToString("N"));
@@ -16,55 +17,81 @@ public class UsageLimitsTests : IDisposable
     }
 
     [Theory]
-    [InlineData("PRO", 120, 1920)]
-    [InlineData("ULTRA", 350, 5600)]
-    [InlineData("ultra", 350, 5600)]
-    [InlineData("", 120, 1920)]
-    [InlineData(null, 120, 1920)]
-    public void Defaults_FollowTheTier_AndWeekIsAFixedMultipleOfTheWindow(string? tier, int five, int seven)
+    [InlineData("claude-opus-5-5-medium", QuotaGroup.ClaudeGpt)]
+    [InlineData("claude-sonnet-5-5-low", QuotaGroup.ClaudeGpt)]
+    [InlineData("Claude-Something", QuotaGroup.ClaudeGpt)]
+    [InlineData("  gpt-6.1-sol ", QuotaGroup.ClaudeGpt)]
+    [InlineData("GPT-oss", QuotaGroup.ClaudeGpt)]
+    [InlineData("gemini-4-neon-high", QuotaGroup.Gemini)]
+    [InlineData("gemini-4-hydrogen-tiered-high", QuotaGroup.Gemini)]
+    [InlineData("orchestrator-v2", QuotaGroup.Gemini)]
+    [InlineData("MODEL_PLACEHOLDER_M535", QuotaGroup.Gemini)]
+    [InlineData("my-claude-fork", QuotaGroup.Gemini)]      // only a prefix counts
+    [InlineData("", QuotaGroup.Gemini)]
+    [InlineData(null, QuotaGroup.Gemini)]
+    public void Classify_ClaudeAndGptPrefixes_AreTheThirdPartyGroup_EverythingElseIsGemini(string? model, QuotaGroup expected)
     {
-        Assert.Equal(five, UsageLimits.DefaultSteps5h(tier));
-        Assert.Equal(seven, UsageLimits.DefaultSteps7d(tier));
-        Assert.Equal((five, seven), UsageLimits.Resolve(tier, null, null));
+        Assert.Equal(expected, QuotaGroups.Classify(model));
     }
 
     [Fact]
-    public void CustomLimits_WinOverDefaults_EachOnItsOwn()
+    public void Cost_IsInputPlusATenthOfCacheReadsPlusFiveTimesOutput()
     {
-        Assert.Equal((200, 1920), UsageLimits.Resolve("PRO", 200, null));
-        Assert.Equal((350, 1500), UsageLimits.Resolve("ULTRA", null, 1500));
-        Assert.Equal((90, 400), UsageLimits.Resolve("PRO", 90, 400));
-        // nonsense stored values fall back instead of dividing by zero
-        Assert.Equal((120, 1920), UsageLimits.Resolve("PRO", 0, -5));
+        Assert.Equal(1.0, UsageLimits.InputTokenWeight);
+        Assert.Equal(0.1, UsageLimits.CacheReadTokenWeight);
+        Assert.Equal(5.0, UsageLimits.OutputTokenWeight);
+        Assert.Equal(20_000 + 500 + 4_000, UsageLimits.Cost(20_000, 5_000, 800), 6);
+        Assert.Equal(0, UsageLimits.Cost(0, 0, 0));
+        Assert.Equal(1_000, UsageLimits.Cost(0, 10_000, 0), 6);
+        Assert.Equal(5, UsageLimits.Cost(-10, -10, 1), 6);           // a negative count from a broken line adds nothing
     }
 
     [Theory]
-    [InlineData(null, null)]
-    [InlineData("", null)]
-    [InlineData("   ", null)]
-    [InlineData("abc", null)]
-    [InlineData("0", null)]
-    [InlineData("-3", null)]
-    [InlineData("12.5", null)]
-    [InlineData(" 200 ", 200)]
-    [InlineData("999999", 100000)]
-    public void ParseCustom_AcceptsPositiveWholeNumbers_ElseMeansDefault(string? text, int? expected)
+    [InlineData("PRO", QuotaGroup.ClaudeGpt, QuotaWindow.FiveHour, 1_030_000)]
+    [InlineData("PRO", QuotaGroup.ClaudeGpt, QuotaWindow.Weekly, 2_050_000)]
+    [InlineData("PRO", QuotaGroup.Gemini, QuotaWindow.FiveHour, 29_300_000)]
+    [InlineData("PRO", QuotaGroup.Gemini, QuotaWindow.Weekly, 58_500_000)]
+    [InlineData(null, QuotaGroup.Gemini, QuotaWindow.Weekly, 58_500_000)]
+    [InlineData("ultra", QuotaGroup.ClaudeGpt, QuotaWindow.Weekly, 5_979_167)]   // 2.05M x 350/120, rounded
+    public void Seeds_FollowTierGroupAndWindow(string? tier, QuotaGroup g, QuotaWindow w, double expected)
     {
-        Assert.Equal(expected, UsageLimits.ParseCustom(text));
+        Assert.Equal(expected, UsageLimits.SeedLimit(tier, g, w));
+        Assert.Equal(expected, UsageLimits.ResolveLimit(tier, g, w, null));
+    }
+
+    [Fact]
+    public void Seeds_KeepWeeklyAtTwiceTheFiveHourWindow()
+    {
+        // weekly ~= 2 x 5h (seed derivation), within the 3-significant-figure rounding of the seeds
+        Assert.InRange(UsageLimits.ProClaudeGpt5hSeed / UsageLimits.ProClaudeGptWeeklySeed, 0.495, 0.505);
+        Assert.InRange(UsageLimits.ProGemini5hSeed / UsageLimits.ProGeminiWeeklySeed, 0.495, 0.505);
+    }
+
+    [Fact]
+    public void ResolveLimit_UsesTheCalibrationForThatTierGroupAndWindowOnly()
+    {
+        var cal = new Dictionary<string, double>
+        {
+            ["PRO|gemini|weekly"] = 61_000_000,
+            ["ULTRA|claude-gpt|5h"] = 0,           // unusable values fall back to the seed
+            ["PRO|claude-gpt|5h"] = double.NaN,
+        };
+        Assert.Equal(61_000_000, UsageLimits.ResolveLimit("PRO", QuotaGroup.Gemini, QuotaWindow.Weekly, cal));
+        Assert.Equal(UsageLimits.ProGemini5hSeed, UsageLimits.ResolveLimit("PRO", QuotaGroup.Gemini, QuotaWindow.FiveHour, cal));
+        Assert.Equal(UsageLimits.ProClaudeGpt5hSeed, UsageLimits.ResolveLimit("PRO", QuotaGroup.ClaudeGpt, QuotaWindow.FiveHour, cal));
+        Assert.Equal(UsageLimits.SeedLimit("ULTRA", QuotaGroup.ClaudeGpt, QuotaWindow.FiveHour),
+            UsageLimits.ResolveLimit("ULTRA", QuotaGroup.ClaudeGpt, QuotaWindow.FiveHour, cal));
     }
 
     [Theory]
-    [InlineData(0, 120, 0)]
-    [InlineData(1, 120, 1)]      // 0.83 -> 1
-    [InlineData(95, 120, 79)]    // 79.17 -> 79
-    [InlineData(95, 119, 80)]    // 79.83 -> 80: rounded once, then the level is read from the rounded value
-    [InlineData(119, 120, 99)]   // 99.17 -> 99
-    [InlineData(120, 120, 100)]
-    [InlineData(300, 120, 250)]  // not capped here; the page clamps the bar width
-    [InlineData(5, 0, 0)]        // no limit -> no percentage
-    public void Percent_IsRoundedOnce(int steps, int limit, int expected)
+    [InlineData(0, 100, 0)]
+    [InlineData(1, 0, 0)]
+    [InlineData(79.5, 100, 80)]
+    [InlineData(79.4, 100, 79)]
+    [InlineData(150, 100, 150)]
+    public void Percent_IsRoundedOnce(double used, double limit, int expected)
     {
-        Assert.Equal(expected, UsageLimits.Percent(steps, limit));
+        Assert.Equal(expected, UsageLimits.Percent(used, limit));
     }
 
     [Theory]
@@ -73,26 +100,24 @@ public class UsageLimitsTests : IDisposable
     [InlineData(80, "warn")]
     [InlineData(99, "warn")]
     [InlineData(100, "crit")]
-    [InlineData(250, "crit")]
     public void Level_Thresholds(int pct, string level)
     {
         Assert.Equal(level, UsageLimits.Level(pct));
     }
 
     [Theory]
-    [InlineData(false, 0, 0, "idle")]
-    [InlineData(true, 10, 30, "running")]
-    [InlineData(true, 80, 10, "near")]
-    [InlineData(false, 10, 85, "near")]     // the week alone can be close
-    [InlineData(false, 100, 10, "limit")]
-    [InlineData(true, 40, 120, "limit")]   // at the estimate beats running
-    public void Status_TakesTheTighterWindow(bool running, int p5, int p7, string expected)
+    [InlineData(false, new[] { 10, 20, 30, 40 }, "idle")]
+    [InlineData(true, new[] { 10, 20, 30, 40 }, "running")]
+    [InlineData(true, new[] { 10, 20, 30, 85 }, "near")]
+    [InlineData(false, new[] { 100, 0, 0, 0 }, "limit")]
+    [InlineData(false, new int[0], "idle")]
+    public void Status_TakesTheWorstBar(bool running, int[] percents, string expected)
     {
-        Assert.Equal(expected, UsageLimits.Status(running, p5, p7));
+        Assert.Equal(expected, UsageLimits.Status(running, percents));
     }
 
     [Fact]
-    public void OldConfigWithoutLimitFields_LoadsAsDefaults_AndCustomValuesRoundTrip()
+    public void OldConfigWithoutQuotaFields_LoadsWithAgyOnAndNoCalibration_AndLegacyLimitsRoundTrip()
     {
         var profilesDir = Path.Combine(_tempRoot, "Profiles");
         Directory.CreateDirectory(Path.Combine(profilesDir, "Acc2"));
@@ -104,22 +129,23 @@ public class UsageLimitsTests : IDisposable
           "AntigravityExePath": "C:\\Legacy\\Antigravity.exe",
           "IgnoredProfilePaths": [],
           "Profiles": [
-            { "Id": "acc2", "DisplayName": "Acc2", "Subtitle": "", "AccentHex": "#38BDF8", "IsDefaultProfile": false, "RootPath": "{{root}}" }
+            { "Id": "acc2", "DisplayName": "Acc2", "Subtitle": "", "AccentHex": "#38BDF8", "IsDefaultProfile": false, "RootPath": "{{root}}", "Steps5hLimit": 150 }
           ]
         }
         """);
 
         var svc = new ProfileDiscoveryService();
         var config = svc.LoadOrInitialize(configPath, profilesDir, @"C:\Fake\Antigravity.exe");
+        Assert.True(config.ReadQuotaWithAgy);
+        Assert.Empty(config.QuotaCalibration);
         var acc2 = config.Profiles.Single(p => p.Id == "acc2");
-        Assert.Null(acc2.Steps5hLimit);
+        Assert.Equal(150, acc2.Steps5hLimit);          // kept as written, though ignored
         Assert.Null(acc2.Steps7dLimit);
-        Assert.Equal((120, 1920), UsageLimits.Resolve("PRO", acc2.Steps5hLimit, acc2.Steps7dLimit));
 
-        acc2.Steps5hLimit = 150;
+        config.QuotaCalibration["PRO|gemini|weekly"] = 60_000_000;
         svc.Save(configPath, config);
-        var again = svc.LoadOrInitialize(configPath, profilesDir, @"C:\Fake\Antigravity.exe").Profiles.Single(p => p.Id == "acc2");
-        Assert.Equal(150, again.Steps5hLimit);
-        Assert.Null(again.Steps7dLimit);
+        var again = svc.LoadOrInitialize(configPath, profilesDir, @"C:\Fake\Antigravity.exe");
+        Assert.Equal(150, again.Profiles.Single(p => p.Id == "acc2").Steps5hLimit);
+        Assert.Equal(60_000_000, again.QuotaCalibration["PRO|gemini|weekly"]);
     }
 }

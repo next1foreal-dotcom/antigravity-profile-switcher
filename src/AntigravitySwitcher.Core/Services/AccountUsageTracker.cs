@@ -12,14 +12,35 @@ public sealed record AccountUsageMetrics(
     long Tokens5h,
     long OutputTokens5h,
     long Tokens24h,
+    // Highest 5h quota bar of the two groups, in percent (kept under its old name: it is part of the page payload).
+    // Computed from the drawn bars only: a group without an open window and without an official bucket contributes 0.
     double LoadPercent5h,
+    // Time to the soonest reset among the drawn 5h bars (null when neither group has one). It is a row-level summary
+    // of the bars the page draws, never a value borrowed from a group whose own bar shows no reset.
     TimeSpan? ResetIn,
     int Steps7d = 0,
     long Tokens7d = 0,
-    int Limit5h = UsageLimits.ProSteps5h,
-    int Limit7d = UsageLimits.ProSteps5h * UsageLimits.WeeklyWindowsEstimate,
-    TimeSpan? Falloff7dIn = null,
-    int Falloff7dPct = 0);
+    IReadOnlyList<GroupQuota>? Quota = null);
+
+/// <summary>
+/// One quota bar: percent used (rounded once), its level, time to the fixed reset (null when no window is open),
+/// whether Google switched the bucket off (5h only, when the weekly limit is hit), and whether it is Google's own
+/// number (official, from agy) or this app's estimate. An official bar also carries how long ago Google's number was
+/// read: its percent is that reading plus this app's estimate of what was spent since (see OfficialBar).
+/// </summary>
+public sealed record QuotaBar(int Percent, string Level, TimeSpan? ResetIn, bool Disabled, bool Official, TimeSpan? OfficialAge = null)
+{
+    public static QuotaBar Empty(bool official = false) => new(0, "ok", null, false, official);
+}
+
+/// <summary>Both windows of one model group.</summary>
+public sealed record GroupQuota(QuotaGroup Group, QuotaBar FiveHour, QuotaBar Weekly);
+
+/// <summary>One limit measured from an official reading, keyed like <see cref="QuotaCalibration.Key"/>.</summary>
+public sealed record CalibrationSample(string Key, double Limit);
+
+/// <summary>What the quota estimate needs besides the logs: stored calibration and the fresh official reading, if any.</summary>
+public sealed record QuotaInputs(IReadOnlyDictionary<string, double>? Calibration, OfficialQuotaForProfile? Official);
 
 public sealed record UsageSnapshot(
     IReadOnlyDictionary<string, AccountUsageMetrics> ByProfileId,
@@ -27,12 +48,19 @@ public sealed record UsageSnapshot(
     int TotalTurns24h,
     long ActiveContextTokens,
     double ActiveContextBudgetPercent,
-    double ActiveCacheHitPercent);
+    double ActiveCacheHitPercent,
+    IReadOnlyList<CalibrationSample>? CalibrationSamples = null);
 
 public sealed class UsageLedgerData
 {
     public List<ActiveSessionSpan> Intervals { get; set; } = new();
     public Dictionary<string, string> TierOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Start of the latest fixed window per "profileId|group|window" (see FixedWindows). Kept so a window's start
+    /// does not slide when its first responses fall out of the scanned history.
+    /// </summary>
+    public Dictionary<string, DateTime> WindowStarts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 public sealed class ActiveSessionSpan
@@ -45,6 +73,12 @@ public sealed class ActiveSessionSpan
 public sealed class AccountUsageTracker
 {
     private const int ContextSoftBudget = 300_000;
+
+    /// <summary>
+    /// How far back transcripts are read. A weekly window open now started at most 7 days ago, and finding where it
+    /// started needs the window before it, so two weeks plus a day; the ledger that attributes responses keeps as long.
+    /// </summary>
+    public static readonly TimeSpan HistoryHorizon = TimeSpan.FromDays(15);
 
     private readonly string _ledgerFilePath;
     private readonly string _primaryUserHome;
@@ -60,8 +94,12 @@ public sealed class AccountUsageTracker
         public long Tokens24h;
         public int Steps7d;
         public long Tokens7d;
-        public List<DateTime> StepTimes7d = new();
         public DateTime? Oldest5hEventUtc;
+        public readonly Dictionary<QuotaGroup, List<(DateTime TimeUtc, double Cost)>> Costs = new()
+        {
+            [QuotaGroup.ClaudeGpt] = new(),
+            [QuotaGroup.Gemini] = new(),
+        };
     }
 
     private sealed record TranscriptStepRecord(
@@ -69,7 +107,8 @@ public sealed class AccountUsageTracker
         bool IsUserTurn,
         long InputTokens,
         long CacheReadTokens,
-        long OutputTokens);
+        long OutputTokens,
+        QuotaGroup Group = QuotaGroup.Gemini);
 
     private sealed record CachedTranscript(
         DateTime LastWriteUtc,
@@ -120,8 +159,8 @@ public sealed class AccountUsageTracker
             }
         }
 
-        // Prune intervals older than 8 days
-        var cutoff = now.AddDays(-8);
+        // Prune intervals older than the history the quota windows are rebuilt from
+        var cutoff = now - HistoryHorizon - TimeSpan.FromDays(1);
         int removed = _ledger.Intervals.RemoveAll(s => s.EndUtc < cutoff);
         if (removed > 0)
             changed = true;
@@ -158,12 +197,13 @@ public sealed class AccountUsageTracker
         return "PRO";
     }
 
-    public UsageSnapshot ComputeSnapshot(IReadOnlyList<AccountProfile> profiles, DateTime? nowUtcOverride = null)
+    public UsageSnapshot ComputeSnapshot(IReadOnlyList<AccountProfile> profiles, DateTime? nowUtcOverride = null, QuotaInputs? quota = null)
     {
         var now = nowUtcOverride ?? DateTime.UtcNow;
         var cutoff5h = now.AddHours(-5);
         var cutoff24h = now.AddHours(-24);
         var cutoff7d = now.AddDays(-7);
+        var cutoffHistory = now - HistoryHorizon;
 
         var accumulators = profiles.ToDictionary(
             p => p.Id,
@@ -214,8 +254,8 @@ public sealed class AccountUsageTracker
                 }
                 catch { continue; }
 
-                // Only parse transcripts touched inside the 7-day window (the ledger that attributes them keeps 8 days)
-                if (fi.LastWriteTimeUtc < cutoff7d)
+                // Only parse transcripts touched inside the history the quota windows need (see HistoryHorizon)
+                if (fi.LastWriteTimeUtc < cutoffHistory)
                     continue;
 
                 var steps = ReadTranscriptCached(fi);
@@ -234,8 +274,9 @@ public sealed class AccountUsageTracker
 
                 foreach (var step in steps)
                 {
-                    if (step.TimestampUtc < cutoff7d)
+                    if (step.TimestampUtc < cutoffHistory)
                         continue;
+                    bool in7d = step.TimestampUtc >= cutoff7d;
                     bool in24h = step.TimestampUtc >= cutoff24h;
 
                     var ownerId = fixedOwner ?? AttributeTimestampToProfile(step.TimestampUtc, defaultId);
@@ -246,6 +287,10 @@ public sealed class AccountUsageTracker
                     }
 
                     long stepTotalTok = step.InputTokens + step.CacheReadTokens + step.OutputTokens;
+                    if (!step.IsUserTurn)
+                        acc.Costs[step.Group].Add((step.TimestampUtc, UsageLimits.Cost(step.InputTokens, step.CacheReadTokens, step.OutputTokens)));
+                    if (!in7d)
+                        continue;
                     if (step.IsUserTurn)
                     {
                         if (in24h)
@@ -261,7 +306,6 @@ public sealed class AccountUsageTracker
                     {
                         acc.Steps7d++;
                         acc.Tokens7d += stepTotalTok;
-                        acc.StepTimes7d.Add(step.TimestampUtc);
                         if (in24h)
                         {
                             acc.Tokens24h += stepTotalTok;
@@ -281,22 +325,91 @@ public sealed class AccountUsageTracker
         }
 
         var metricsMap = new Dictionary<string, AccountUsageMetrics>(StringComparer.OrdinalIgnoreCase);
+        var samples = new List<CalibrationSample>();
+        var official = quota?.Official;
+        bool ledgerChanged = false;
         foreach (var p in profiles)
         {
             var acc = accumulators[p.Id];
             var tier = ResolveTierBadge(p);
-            var (limit5h, limit7d) = UsageLimits.Resolve(tier, p.Steps5hLimit, p.Steps7dLimit);
+            // official numbers only for the profile the reading belongs to, and only while it is fresh (caller's job)
+            var reading = official != null && string.Equals(official.ProfileId, p.Id, StringComparison.OrdinalIgnoreCase) ? official.Reading : null;
 
-            TimeSpan? resetIn = null;
-            if (acc.Oldest5hEventUtc.HasValue)
+            foreach (var g in QuotaGroups.DisplayOrder)
+                acc.Costs[g].Sort((a, b) => a.TimeUtc.CompareTo(b.TimeUtc));
+
+            // Once per profile, over every bucket the reading has (not per drawn bar): an official reset says exactly
+            // when this account's window opened, so re-anchor on it; and buckets that carry signal give one
+            // calibration sample per reading.
+            if (reading != null)
             {
-                var windowEnd = acc.Oldest5hEventUtc.Value.AddHours(5);
-                if (windowEnd > now)
-                    resetIn = windowEnd - now;
+                bool sampleThisReading = !_calibratedReadings.Contains(reading.ReadAtUtc);
+                foreach (var b in reading.Buckets)
+                {
+                    var duration = QuotaGroups.Duration(b.Window);
+                    // An official reset is an anchor only when the window it implies was open at the read: the reset
+                    // is after the read (else that window had already closed, and its start would hold later events
+                    // in a dead window), and at most one duration after it (else the implied start is after the
+                    // read, e.g. a weekly reset 29 days out; with no event to overwrite it, it would be trusted once
+                    // the clock passed it). Anything else is implausible and must not pin a start in the ledger.
+                    if (b.ResetUtc is { } officialReset
+                        && officialReset > reading.ReadAtUtc
+                        && officialReset <= reading.ReadAtUtc + duration)
+                        ledgerChanged |= SetWindowStart(WindowKey(p.Id, b.Group, b.Window), officialReset - duration);
+                    if (sampleThisReading && b is { Disabled: false, ResetUtc: { } rs } && rs > reading.ReadAtUtc)
+                    {
+                        var local = FixedWindows.CostBetween(acc.Costs[b.Group], rs - duration, reading.ReadAtUtc);
+                        if (QuotaCalibration.Sample(local, b.RemainingFraction) is { } limit)
+                            samples.Add(new CalibrationSample(QuotaCalibration.Key(tier, b.Group, b.Window), limit));
+                    }
+                }
             }
 
-            double loadPct = Math.Round((acc.Steps5h / (double)limit5h) * 100.0, 1);
-            var falloff = UsageLimits.Falloff7d(acc.StepTimes7d, now, limit7d);
+            var groups = new List<GroupQuota>();
+            // Row-level summaries (LoadPercent5h, ResetIn) are derived from the bars that are actually drawn below, so
+            // a group whose own 5h bar shows no reset can never be represented by the other group's reset.
+            int worst5hPct = 0;
+            TimeSpan? soonest5hReset = null;
+            foreach (var g in QuotaGroups.DisplayOrder)
+            {
+                var events = acc.Costs[g];
+                QuotaBar Bar(QuotaWindow w)
+                {
+                    var duration = QuotaGroups.Duration(w);
+                    var key = WindowKey(p.Id, g, w);
+                    _ledger.WindowStarts.TryGetValue(key, out var anchorValue);
+                    DateTime? anchor = _ledger.WindowStarts.ContainsKey(key) ? anchorValue : null;
+                    var latest = FixedWindows.LatestStart(anchor, events.Select(e => e.TimeUtc), duration, now);
+                    if (latest is { } ls && anchor != ls)
+                        ledgerChanged |= SetWindowStart(key, ls);
+                    var open = FixedWindows.Open(latest, duration, now);
+                    var limit = UsageLimits.ResolveLimit(tier, g, w, quota?.Calibration);
+
+                    // Official per bucket: only a bucket the reading has and that still describes the current
+                    // window. A missing bucket, or one whose reset has passed, falls back to this group's own
+                    // estimate below (its own reset, or none) - never to the other group's numbers.
+                    if (reading?.Find(g, w) is { } bucket && IsDisplayable(bucket, now))
+                    {
+                        // exclusive at the read time: a response there is already in Google's own number (N-2)
+                        var since = FixedWindows.CostBetween(events, FixedWindows.After(reading.ReadAtUtc), now);
+                        return OfficialBar(bucket, now, reading.ReadAtUtc, since / limit);
+                    }
+
+                    if (open is not { } win)
+                        return QuotaBar.Empty();
+                    var used = FixedWindows.CostBetween(events, win.Start, now);
+                    var pct = UsageLimits.Percent(used, limit);
+                    return new QuotaBar(pct, UsageLimits.Level(pct), win.Reset - now, false, false);
+                }
+                var five = Bar(QuotaWindow.FiveHour);
+                var week = Bar(QuotaWindow.Weekly);
+                worst5hPct = Math.Max(worst5hPct, five.Percent);
+                if (five.ResetIn is { } r5 && (soonest5hReset == null || r5 < soonest5hReset))
+                    soonest5hReset = r5;
+                groups.Add(new GroupQuota(g, five, week));
+            }
+
+            double loadPct = Math.Round((double)worst5hPct, 1);
 
             metricsMap[p.Id] = new AccountUsageMetrics(
                 ProfileId: p.Id,
@@ -307,14 +420,15 @@ public sealed class AccountUsageTracker
                 OutputTokens5h: acc.OutputTokens5h,
                 Tokens24h: acc.Tokens24h,
                 LoadPercent5h: loadPct,
-                ResetIn: resetIn,
+                ResetIn: soonest5hReset,
                 Steps7d: acc.Steps7d,
                 Tokens7d: acc.Tokens7d,
-                Limit5h: limit5h,
-                Limit7d: limit7d,
-                Falloff7dIn: falloff?.In,
-                Falloff7dPct: falloff?.PercentAfter ?? 0);
+                Quota: groups);
         }
+        if (official != null)
+            _calibratedReadings.Add(official.Reading.ReadAtUtc);
+        if (ledgerChanged && (now - _lastDiskSaveUtc).TotalSeconds >= 15)
+            SaveLedger(now);
 
         double ctxPct = Math.Round((activeContextTokens / (double)ContextSoftBudget) * 100.0, 1);
         return new UsageSnapshot(
@@ -323,8 +437,58 @@ public sealed class AccountUsageTracker
             TotalTurns24h: totalTurns24h,
             ActiveContextTokens: activeContextTokens,
             ActiveContextBudgetPercent: ctxPct,
-            ActiveCacheHitPercent: activeCacheHitPct);
+            ActiveCacheHitPercent: activeCacheHitPct,
+            CalibrationSamples: samples);
     }
+
+    /// <summary>Readings already turned into calibration samples (each reading counts once).</summary>
+    private readonly HashSet<DateTime> _calibratedReadings = new();
+
+    private bool SetWindowStart(string key, DateTime startUtc)
+    {
+        if (_ledger.WindowStarts.TryGetValue(key, out var old) && old == startUtc)
+            return false;
+        _ledger.WindowStarts[key] = startUtc;
+        return true;
+    }
+
+    private static string WindowKey(string profileId, QuotaGroup g, QuotaWindow w) => $"{profileId}|{QuotaGroups.Key(g)}|{QuotaGroups.Key(w)}";
+
+    /// <summary>
+    /// Whether an official bucket still describes the current window: a disabled bucket always does; otherwise its
+    /// reset must lie ahead, or (no reset) it must be full. Anything else is shown as the estimate instead.
+    /// </summary>
+    public static bool IsDisplayable(OfficialBucket bucket, DateTime nowUtc) =>
+        bucket.Disabled || (bucket.ResetUtc is { } r ? r > nowUtc : bucket.RemainingFraction >= 1);
+
+    /// <summary>
+    /// Google's own bucket: % used = 1 - remaining at the read, plus <paramref name="usedSinceFraction"/> (this app's
+    /// local cost since the read divided by the current calibrated limit), clamped to 0..100. So the bar keeps moving
+    /// between reads instead of freezing on the last number. A disabled 5h bucket (weekly limit hit) counts as at the
+    /// limit. A reset already in the past means the bucket has refilled since the reading (callers fall back to the
+    /// estimate, see <see cref="IsDisplayable"/>).
+    /// </summary>
+    public static QuotaBar OfficialBar(OfficialBucket bucket, DateTime nowUtc, DateTime? readAtUtc = null, double usedSinceFraction = 0)
+    {
+        if (bucket.Disabled)
+            return new QuotaBar(UsageLimits.LimitAtPercent, UsageLimits.Level(UsageLimits.LimitAtPercent), null, true, true, Age(readAtUtc, nowUtc));
+        if (bucket.ResetUtc is { } r && r <= nowUtc)
+            return QuotaBar.Empty(official: true);
+        var since = double.IsFinite(usedSinceFraction) ? Math.Max(0, usedSinceFraction) : 0;
+        var pct = (int)Math.Round((1 - bucket.RemainingFraction + since) * 100, MidpointRounding.AwayFromZero);
+        pct = Math.Clamp(pct, 0, 100);
+        return new QuotaBar(pct, UsageLimits.Level(pct), bucket.ResetUtc is { } reset ? reset - nowUtc : null, false, true, Age(readAtUtc, nowUtc));
+    }
+
+    private static TimeSpan? Age(DateTime? readAtUtc, DateTime nowUtc) =>
+        readAtUtc is { } at ? RoundToMinutes(nowUtc > at ? nowUtc - at : TimeSpan.Zero) : null;
+
+    /// <summary>
+    /// The age is rounded (not floored) to whole minutes, because the page shows "official as of HH:MM" by
+    /// subtracting it from its own clock: a floored age would put that time up to a minute before the real read.
+    /// </summary>
+    public static TimeSpan RoundToMinutes(TimeSpan age) =>
+        TimeSpan.FromMinutes(Math.Round(age.TotalMinutes, MidpointRounding.AwayFromZero));
 
     private string AttributeTimestampToProfile(DateTime timestampUtc, string fallbackProfileId)
     {
@@ -396,7 +560,10 @@ public sealed class AccountUsageTracker
                         long inp = TryGetLong(root, "input_tokens");
                         long cache = TryGetLong(root, "cache_read_tokens");
                         long outp = TryGetLong(root, "output_tokens");
-                        steps.Add(new TranscriptStepRecord(createdUtc, false, inp, cache, outp));
+                        string? model = root.TryGetProperty("model", out var modelProp) && modelProp.ValueKind == JsonValueKind.String
+                            ? modelProp.GetString()
+                            : null;
+                        steps.Add(new TranscriptStepRecord(createdUtc, false, inp, cache, outp, QuotaGroups.Classify(model)));
                     }
                 }
                 catch

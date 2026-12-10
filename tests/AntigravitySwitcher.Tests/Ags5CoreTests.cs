@@ -8,7 +8,7 @@ namespace AntigravitySwitcher.Tests;
 
 /// <summary>
 /// AGS-5: the review minors/nits that live in Core (AGS-2-CR1 #4 #7 #10, AGS-4-CR1 M3 M5 N2 N3, AGS-4-CR2 nit 3,
-/// masked tray-label collisions, and the rolling 7-day falloff). All identities here are synthetic.
+/// masked tray-label collisions). All identities here are synthetic.
 /// </summary>
 public class Ags5CoreTests : IDisposable
 {
@@ -271,109 +271,7 @@ public class Ags5CoreTests : IDisposable
         Assert.Empty(Directory.GetFiles(AppContext.BaseDirectory, "privacy-state-*.json"));
     }
 
-    // ---------- rolling 7-day falloff ----------
-
-    private static readonly DateTime Now = new(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc);
-
-    [Fact]
-    public void Falloff7d_NoStepsInTheWindow_IsNull()
-    {
-        Assert.Null(UsageLimits.Falloff7d(Array.Empty<DateTime>(), Now, 100));
-        Assert.Null(UsageLimits.Falloff7d(new[] { Now.AddDays(-8) }, Now, 100));
-    }
-
-    [Fact]
-    public void Falloff7d_AllStepsAtOneMoment_LeaveTogether_AndTheBarDropsToZero()
-    {
-        var t = Now.AddDays(-3);
-        var f = UsageLimits.Falloff7d(new[] { t, t, t, t, t }, Now, 100);
-
-        Assert.NotNull(f);
-        Assert.Equal(TimeSpan.FromDays(4), f!.In);
-        Assert.Equal(0, f.PercentAfter);
-    }
-
-    [Fact]
-    public void Falloff7d_TheEarliestBatchLeaves_AndThePercentIsWhatRemains()
-    {
-        var first = Now.AddDays(-6).AddHours(-2);           // 6 d 2 h ago
-        var times = new[]
-        {
-            first, first.AddHours(1), first.AddHours(4),     // earliest batch: within 5 h of the first call
-            first.AddHours(6),                               // next session, stays
-            Now.AddDays(-2), Now.AddDays(-2).AddMinutes(1),  // recent, stay
-        };
-
-        var f = UsageLimits.Falloff7d(times, Now, 100);
-
-        Assert.NotNull(f);
-        // the batch is gone once its last call (first + 4 h) is 7 days old: 6d2h ago + 4h + 7d = 1d 2h from now
-        Assert.Equal(TimeSpan.FromHours(26), f!.In);
-        Assert.Equal(3, f.PercentAfter);
-        Assert.True(f.PercentAfter < UsageLimits.Percent(times.Length, 100));
-    }
-
-    [Fact]
-    public void Falloff7d_ContinuousUse_TheAfterPercentIsExactlyWhatIsStillInTheWindowAtThatMoment()
-    {
-        // AGS-5-CR1 M1: sessions at hours 0, 6, 12 of the oldest day, 10 / 20 / 30 calls each
-        var day = Now.AddDays(-7).AddHours(1);
-        var times = Enumerable.Repeat(day, 10)
-            .Concat(Enumerable.Repeat(day.AddHours(6), 20))
-            .Concat(Enumerable.Repeat(day.AddHours(12), 30))
-            .ToArray();
-
-        var f = UsageLimits.Falloff7d(times, Now, 100);
-
-        Assert.NotNull(f);
-        Assert.Equal(TimeSpan.FromHours(1), f!.In);                  // the hour-0 session leaves first
-        var windowStartThen = Now + f.In - UsageLimits.Week;
-        Assert.Equal(UsageLimits.Percent(times.Count(t => t > windowStartThen), 100), f.PercentAfter);
-        Assert.Equal(50, f.PercentAfter);                            // hour-6 + hour-12 sessions are still inside
-    }
-
-    [Fact]
-    public void Falloff7d_AStepExactlySevenDaysOld_IsStillCounted_AndLeavesNow()
-    {
-        var times = new[] { Now.AddDays(-7), Now.AddDays(-7).AddSeconds(-1), Now.AddHours(-1) };
-
-        var f = UsageLimits.Falloff7d(times, Now, 100);
-
-        Assert.NotNull(f);
-        Assert.Equal(TimeSpan.Zero, f!.In);
-        Assert.Equal(1, f.PercentAfter);
-    }
-
-    [Fact]
-    public void Tracker_ReportsThe7dFalloff_AndTheStateCarriesItAsMinutesAndPercent()
-    {
-        var acc = AccountProfile.CreateIsolated("acc2", "Casey", "", "#000", Path.Combine(_tempRoot, "Acc2"));
-        var profiles = new List<AccountProfile> { new() { Id = "default", DisplayName = "Primary", IsDefaultProfile = true }, acc };
-        var logDir = Path.Combine(acc.RootPath, ".gemini", "antigravity", "brain", "conv-1", ".system_generated", "logs");
-        Directory.CreateDirectory(logDir);
-        var t0 = Now.AddDays(-6).AddHours(-2);
-        string Step(int i, DateTime t) =>
-            $"{{\"step_index\":{i},\"type\":\"PLANNER_RESPONSE\",\"created_at\":\"{t:yyyy-MM-ddTHH:mm:ssZ}\",\"input_tokens\":10,\"output_tokens\":1}}";
-        File.WriteAllLines(Path.Combine(logDir, "transcript.jsonl"), new[]
-        {
-            Step(0, t0), Step(1, t0.AddHours(1)), Step(2, Now.AddDays(-1)),
-        });
-
-        var snap = new AccountUsageTracker(Path.Combine(_tempRoot, "ledger.json"), Path.Combine(_tempRoot, "Home"))
-            .ComputeSnapshot(profiles, Now);
-        var m = snap.ByProfileId["acc2"];
-
-        Assert.Equal(3, m.Steps7d);
-        Assert.Equal(TimeSpan.FromHours(23), m.Falloff7dIn);      // t0 + 1 h + 7 d = 23 h from now
-        Assert.Equal(UsageLimits.Percent(1, m.Limit7d), m.Falloff7dPct);
-
-        var state = DashboardStateBuilder.Build(new DashboardInputs(
-            profiles, new Dictionary<string, List<int>>(), snap, _ => true, _ => true, _ => null,
-            "", false, null, false, null, new UiPreferencesState("system", "system", "en", false)));
-        var row = state.Accounts.Single(a => a.Id == "acc2");
-        Assert.Equal(23 * 60, row.Falloff7dMinutes);
-        Assert.Equal(m.Falloff7dPct, row.Falloff7dPct);
-    }
+    // The rolling 7-day falloff (AGS-5) was replaced by Google's fixed windows in AGS-6; see Ags6QuotaTests.
 
     private static DashboardState BuildState(bool privacy, IReadOnlyList<DateTime> _)
     {

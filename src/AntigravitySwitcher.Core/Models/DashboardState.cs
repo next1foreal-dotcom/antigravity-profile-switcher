@@ -20,22 +20,34 @@ public sealed record AccountState(
     int Steps5h,
     long Tokens5h,
     long Tokens24h,
+    // Highest 5h quota bar of the two groups, in percent (old name kept: it is part of the page payload).
     double LoadPercent5h,
     int ResetMinutes,
     int Steps7d = 0,
     long Tokens7d = 0,
-    int Limit5h = 0,
-    int Limit7d = 0,
-    int Pct5h = 0,
-    int Pct7d = 0,
-    string Level5h = "ok",
-    string Level7d = "ok",
     string UsageStatus = "idle",
-    int? Limit5hOverride = null,
-    int? Limit7dOverride = null,
     uint AvatarSeed = 0,
-    int Falloff7dMinutes = 0,
-    int Falloff7dPct = 0);
+    IReadOnlyList<GroupQuotaState>? Quota = null);
+
+/// <summary>
+/// One model group of one account row: Claude/GPT first, then Gemini. Percentages arrive rounded and graded
+/// (UsageLimits), resets as whole minutes (0 = no open window), so the page only renders. Official = Google's own
+/// number read with agy; otherwise this app's estimate. OfficialAge*Minutes = how long ago Google's number was read
+/// (-1 when the bar is an estimate): an official bar is that number plus this app's estimate of use since.
+/// </summary>
+public sealed record GroupQuotaState(
+    string Group,
+    int Pct5h,
+    string Level5h,
+    int Reset5hMinutes,
+    bool Disabled5h,
+    bool Official5h,
+    int Pct7d,
+    string Level7d,
+    int Reset7dMinutes,
+    bool Official7d,
+    int OfficialAge5hMinutes = -1,
+    int OfficialAge7dMinutes = -1);
 
 /// <summary>
 /// The full "state" payload for ui.html. Carries no pre-formatted UI text: the footer is a
@@ -57,7 +69,4 @@ public sealed record DashboardState(
     StatusMessage? Status,
     UiPreferencesState Prefs,
     IReadOnlyList<AccountState> Accounts,
-    UsageLimitDefaults? LimitDefaults = null);
-
-/// <summary>Tier defaults for the estimated limits, so the edit form can show "Default N" without its own copy.</summary>
-public sealed record UsageLimitDefaults(int Pro5h, int Pro7d, int Ultra5h, int Ultra7d);
+    bool ReadQuotaWithAgy = true);

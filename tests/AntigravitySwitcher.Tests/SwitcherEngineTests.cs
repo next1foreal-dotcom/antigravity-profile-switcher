@@ -157,25 +157,92 @@ public class SwitcherEngineTests : IDisposable
     }
 
     [Fact]
-    public void SetUsageLimits_PersistsCustomEstimates_AndNullClearsThem()
+    public void LegacyCallLimits_StayInTheConfig_WhenTheAccountIsEdited_AndOtherSettingsAreSaved()
     {
         var profilesDir = Path.Combine(_tempRoot, "Profiles");
         Directory.CreateDirectory(Path.Combine(profilesDir, "Slot"));
         var configPath = Path.Combine(_tempRoot, "config.json");
         var engine = new SwitcherEngine(configPath, profilesDir, @"C:\Fake\Antigravity.exe", new FakeProcessController());
         var slot = engine.Config.Profiles.First(p => p.DisplayName == "Slot");
+        // values a user typed before AGS-6 (model calls); AGS-6 ignores them but must not delete them
+        slot.Steps5hLimit = 200;
+        slot.Steps7dLimit = 900;
+        Assert.True(engine.SetPrivacyMode(true));
 
-        engine.SetUsageLimits(slot.Id, 200, 900);
-        var reloaded = new SwitcherEngine(configPath, profilesDir, @"C:\Fake\Antigravity.exe", new FakeProcessController())
-            .Config.Profiles.First(p => p.Id == slot.Id);
-        Assert.Equal(200, reloaded.Steps5hLimit);
-        Assert.Equal(900, reloaded.Steps7dLimit);
+        // what the host's edit branch now does: name/note/accent and tier only
+        engine.UpdateProfile(slot.Id, "Slot renamed", "note", slot.AccentHex);
+        engine.UsageTracker.SetTierOverride(slot.Id, "PRO");
+        Assert.True(engine.SetReadQuotaWithAgy(false));
+        Assert.False(engine.SetReadQuotaWithAgy(false));
+        Assert.True(engine.ApplyQuotaCalibration(new[] { new CalibrationSample("PRO|gemini|weekly", 60_000_000) }));
 
-        engine.SetUsageLimits(slot.Id, null, 0);
-        var cleared = new SwitcherEngine(configPath, profilesDir, @"C:\Fake\Antigravity.exe", new FakeProcessController())
-            .Config.Profiles.First(p => p.Id == slot.Id);
-        Assert.Null(cleared.Steps5hLimit);
-        Assert.Null(cleared.Steps7dLimit);
+        var reloaded = new SwitcherEngine(configPath, profilesDir, @"C:\Fake\Antigravity.exe", new FakeProcessController()).Config;
+        var again = reloaded.Profiles.First(p => p.Id == slot.Id);
+        Assert.Equal(200, again.Steps5hLimit);
+        Assert.Equal(900, again.Steps7dLimit);
+        Assert.Equal("Slot renamed", again.DisplayName);
+        Assert.False(reloaded.ReadQuotaWithAgy);
+        Assert.Equal(60_000_000, reloaded.QuotaCalibration["PRO|gemini|weekly"]);
+
+        // the stored call limits have no effect on the quota limits
+        Assert.Equal(UsageLimits.ProClaudeGpt5hSeed, UsageLimits.ResolveLimit("PRO", QuotaGroup.ClaudeGpt, QuotaWindow.FiveHour, reloaded.QuotaCalibration));
+    }
+
+    [Fact]
+    public void ApplyQuotaCalibration_FoldsSamplesIntoTheMovingAverage_AndIgnoresBadOnes()
+    {
+        var profilesDir = Path.Combine(_tempRoot, "Profiles");
+        Directory.CreateDirectory(profilesDir);
+        var configPath = Path.Combine(_tempRoot, "config.json");
+        var engine = new SwitcherEngine(configPath, profilesDir, @"C:\Fake\Antigravity.exe", new FakeProcessController());
+
+        Assert.False(engine.ApplyQuotaCalibration(Array.Empty<CalibrationSample>()));
+        Assert.False(engine.ApplyQuotaCalibration(null));
+        engine.ApplyQuotaCalibration(new[] { new CalibrationSample("PRO|claude-gpt|weekly", 2_000_000) });
+        engine.ApplyQuotaCalibration(new[]
+        {
+            new CalibrationSample("PRO|claude-gpt|weekly", 3_000_000),
+            new CalibrationSample("PRO|claude-gpt|5h", double.NaN),
+            new CalibrationSample("PRO|gemini|5h", -1),
+        });
+
+        var cal = new SwitcherEngine(configPath, profilesDir, @"C:\Fake\Antigravity.exe", new FakeProcessController()).Config.QuotaCalibration;
+        Assert.Equal(2_300_000, cal["PRO|claude-gpt|weekly"]);   // 2.0M + 0.3 x (3.0M - 2.0M)
+        Assert.False(cal.ContainsKey("PRO|claude-gpt|5h"));
+        Assert.False(cal.ContainsKey("PRO|gemini|5h"));
+    }
+
+    [Fact]
+    public void ApplyQuotaCalibration_SavesOnceAfterTheLoop_AndNotAtAllWhenNothingChanged()
+    {
+        var profilesDir = Path.Combine(_tempRoot, "Profiles");
+        Directory.CreateDirectory(profilesDir);
+        var configPath = Path.Combine(_tempRoot, "config.json");
+        var engine = new SwitcherEngine(configPath, profilesDir, @"C:\Fake\Antigravity.exe", new FakeProcessController());
+        Assert.True(engine.ApplyQuotaCalibration(new[]
+        {
+            new CalibrationSample("PRO|claude-gpt|weekly", 2_000_000),
+            new CalibrationSample("PRO|gemini|weekly", 58_000_000),
+        }));
+
+        // the same limits again: the moving average does not move, so nothing is written
+        File.WriteAllText(configPath, "sentinel: not rewritten");
+        Assert.False(engine.ApplyQuotaCalibration(new[]
+        {
+            new CalibrationSample("PRO|claude-gpt|weekly", 2_000_000),
+            new CalibrationSample("PRO|gemini|weekly", 58_000_000),
+        }));
+        Assert.Equal("sentinel: not rewritten", File.ReadAllText(configPath));
+
+        // one changed value among unchanged ones: written (once), and the file is a whole config again
+        Assert.True(engine.ApplyQuotaCalibration(new[]
+        {
+            new CalibrationSample("PRO|claude-gpt|weekly", 2_000_000),
+            new CalibrationSample("PRO|gemini|weekly", 68_000_000),
+        }));
+        var cal = new SwitcherEngine(configPath, profilesDir, @"C:\Fake\Antigravity.exe", new FakeProcessController()).Config.QuotaCalibration;
+        Assert.Equal(61_000_000, cal["PRO|gemini|weekly"]);      // 58M + 0.3 x 10M
+        Assert.Equal(2_000_000, cal["PRO|claude-gpt|weekly"]);
     }
 
     [Fact]

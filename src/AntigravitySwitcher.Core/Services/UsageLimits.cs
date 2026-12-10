@@ -1,94 +1,203 @@
 namespace AntigravitySwitcher.Core.Services;
 
 /// <summary>
-/// Estimated model-call allowances used to turn locally counted steps into a percentage.
-/// Every number here is an ESTIMATE derived from this PC's Antigravity logs; nothing is read from Google.
-/// The app never calls any quota API (Google asked tools to stop doing that), so the user can override
-/// both limits per account in the edit form.
+/// Google meters two model groups apart, each with a 5-hour and a weekly limit (from <c>agy usage --json</c>).
+/// Claude/GPT is listed first everywhere because it is the group Fei uses most.
+/// </summary>
+public enum QuotaGroup { ClaudeGpt, Gemini }
+
+/// <summary>The two fixed windows of each group: they start at first use and reset all at once.</summary>
+public enum QuotaWindow { FiveHour, Weekly }
+
+/// <summary>
+/// The one place that decides which group a model belongs to. Rule: a model id that starts with "claude" or "gpt"
+/// (case-insensitive, after trimming) is metered in the Claude/GPT group (Google's bucket ids <c>3p-*</c>);
+/// everything else, i.e. gemini*, orchestrator*, placeholders, unknown or missing ids, is in the Gemini group.
+/// Note: a response with an unknown or missing model is metered as Gemini. On this PC 19,002 of 41,044 responses have
+/// no model field (docs/design/impl/ags6/seed-derivation.md), while the Gemini seed came from attributed data, so the
+/// Gemini bars lean high (fill too early): the conservative side.
+/// </summary>
+public static class QuotaGroups
+{
+    public static readonly IReadOnlyList<QuotaGroup> DisplayOrder = new[] { QuotaGroup.ClaudeGpt, QuotaGroup.Gemini };
+
+    public static QuotaGroup Classify(string? model)
+    {
+        var m = model?.Trim() ?? string.Empty;
+        return m.StartsWith("claude", StringComparison.OrdinalIgnoreCase) || m.StartsWith("gpt", StringComparison.OrdinalIgnoreCase)
+            ? QuotaGroup.ClaudeGpt
+            : QuotaGroup.Gemini;
+    }
+
+    public static string Key(QuotaGroup g) => g == QuotaGroup.ClaudeGpt ? "claude-gpt" : "gemini";
+
+    public static string Key(QuotaWindow w) => w == QuotaWindow.FiveHour ? "5h" : "weekly";
+
+    public static TimeSpan Duration(QuotaWindow w) => w == QuotaWindow.FiveHour ? TimeSpan.FromHours(5) : TimeSpan.FromDays(7);
+}
+
+/// <summary>
+/// Estimated quota for the accounts agy is not signed into. Google uses quota in proportion to the cost of the
+/// tokens, so usage is counted in "cost units" (<see cref="Cost"/>), inside fixed windows (<see cref="FixedWindows"/>),
+/// against per-tier limits that start at the seeds below and are then calibrated against official readings
+/// (<see cref="QuotaCalibration"/>). Every number here is an ESTIMATE; the UI keeps saying so.
 /// </summary>
 public static class UsageLimits
 {
-    /// <summary>Estimated model calls per rolling 5 hours on a Pro plan.</summary>
-    public const int ProSteps5h = 120;
-    /// <summary>Estimated model calls per rolling 5 hours on an Ultra plan.</summary>
-    public const int UltraSteps5h = 350;
-    /// <summary>
-    /// Estimate: the 7-day allowance is taken as 16 full 5-hour windows (Pro 1920, Ultra 5600 model calls).
-    /// Calibrated on real local logs (2026-12-10): four Pro accounts logged about 1,200-1,800 calls each in
-    /// 7 days (5,911 in total) while still in use, so a lower figure (6 windows = 720 was tried first) showed
-    /// most accounts at 170-250% "over" a limit they had evidently not hit. 16 windows keeps the busiest
-    /// observed account just under the estimate. Still a guess, not Google's number; users can override it.
-    /// </summary>
-    public const int WeeklyWindowsEstimate = 16;
-    /// <summary>Upper bound for a typed-in limit, so a stray extra digit cannot make every bar read 0%.</summary>
-    public const int MaxCustom = 100_000;
+    /// <summary>Cost weight of one fresh input token (estimate).</summary>
+    public const double InputTokenWeight = 1.0;
+    /// <summary>Cost weight of one cache-read input token (estimate).</summary>
+    public const double CacheReadTokenWeight = 0.1;
+    /// <summary>Cost weight of one output token (estimate).</summary>
+    public const double OutputTokenWeight = 5.0;
+
+    /// <summary>Cost of one model response: input + 0.1 x cache read + 5 x output (an estimate of Google's weighting).</summary>
+    public static double Cost(long inputTokens, long cacheReadTokens, long outputTokens) =>
+        InputTokenWeight * Math.Max(0, inputTokens)
+        + CacheReadTokenWeight * Math.Max(0, cacheReadTokens)
+        + OutputTokenWeight * Math.Max(0, outputTokens);
+
+    // ---- seed limits (cost units), used until a calibration exists for the tier/group/window ----
+    //
+    // Derived ONCE, at build time (2026-12-11), from this PC's transcripts plus the official `agy usage --json`
+    // reading taken 2026-12-11 ~22:13Z for the account agy is signed into (a Pro account). Full derivation, with
+    // numbers in and out: docs/design/impl/ags6/seed-derivation.md.
+    //  - Gemini weekly: 4% left (0.0362), reset 2026-12-12T21:51:26Z, so the window opened 2026-12-05T21:51:26Z.
+    //    Local cost of that account in that window = 56,417,495. Limit = 56,417,495 / (1 - 0.0362) = 58,536,517
+    //    -> 58.5M. (Responses this PC could not attribute to any current profile add up to 22.8M in the same
+    //    window; counting them would give 82.2M. The low end is used.)
+    //  - Claude/GPT weekly: 0% left, reset 2026-12-12T20:21:20Z (window from 2026-12-05T20:21:20Z). Local cost in
+    //    the window = 2,054,648. At 0% left the account was blocked, so the limit is about that cost (only a
+    //    bound, not a measurement) -> 2.05M.
+    //  - 5-hour limits: no official 5h data. Fei's screenshot of another Pro account showed Claude/GPT 5h at 0% left
+    //    while weekly was at 50% left, so weekly ~= 2 x 5h: Claude/GPT 5h = 2.05M / 2 -> 1.03M. Gemini 5h uses the
+    //    same ratio as an ASSUMPTION: 58.5M / 2 -> 29.3M (above the largest Gemini 5h window seen locally, 24.7M).
+    //  - Ultra: no Ultra data at all. The old call-count estimate's Ultra/Pro ratio (350 / 120) is kept as a guess.
+    public const double ProClaudeGptWeeklySeed = 2_050_000;
+    public const double ProClaudeGpt5hSeed = 1_030_000;
+    public const double ProGeminiWeeklySeed = 58_500_000;
+    public const double ProGemini5hSeed = 29_300_000;
+    /// <summary>Ultra seeds are the Pro seeds times this guess (no Ultra data exists).</summary>
+    public const double UltraOverProRatio = 350.0 / 120.0;
 
     public const int WarnAtPercent = 80;
     public const int LimitAtPercent = 100;
 
-    public static int DefaultSteps5h(string? tier) =>
-        string.Equals(tier?.Trim(), "ULTRA", StringComparison.OrdinalIgnoreCase) ? UltraSteps5h : ProSteps5h;
+    public static bool IsUltra(string? tier) => string.Equals(tier?.Trim(), "ULTRA", StringComparison.OrdinalIgnoreCase);
 
-    public static int DefaultSteps7d(string? tier) => DefaultSteps5h(tier) * WeeklyWindowsEstimate;
+    public static string TierKey(string? tier) => IsUltra(tier) ? "ULTRA" : "PRO";
 
-    public static (int Steps5h, int Steps7d) Resolve(string? tier, int? custom5h, int? custom7d) =>
-        (custom5h is > 0 ? Math.Min(custom5h.Value, MaxCustom) : DefaultSteps5h(tier),
-         custom7d is > 0 ? Math.Min(custom7d.Value, MaxCustom) : DefaultSteps7d(tier));
-
-    /// <summary>Form text to a stored override: a positive whole number, else null (= use the default).</summary>
-    public static int? ParseCustom(string? text)
+    public static double SeedLimit(string? tier, QuotaGroup group, QuotaWindow window)
     {
-        var t = text?.Trim();
-        if (string.IsNullOrEmpty(t) || !t.All(char.IsAsciiDigit)) return null;
-        if (!long.TryParse(t, out var v) || v <= 0) return null;
-        return (int)Math.Min(v, MaxCustom);
+        double pro = (group, window) switch
+        {
+            (QuotaGroup.ClaudeGpt, QuotaWindow.FiveHour) => ProClaudeGpt5hSeed,
+            (QuotaGroup.ClaudeGpt, QuotaWindow.Weekly) => ProClaudeGptWeeklySeed,
+            (QuotaGroup.Gemini, QuotaWindow.FiveHour) => ProGemini5hSeed,
+            _ => ProGeminiWeeklySeed,
+        };
+        return IsUltra(tier) ? Math.Round(pro * UltraOverProRatio) : pro;
+    }
+
+    /// <summary>The calibrated limit for the tier/group/window when one is stored, else the seed.</summary>
+    public static double ResolveLimit(string? tier, QuotaGroup group, QuotaWindow window, IReadOnlyDictionary<string, double>? calibration)
+    {
+        if (calibration != null && calibration.TryGetValue(QuotaCalibration.Key(tier, group, window), out var v) && v > 0 && double.IsFinite(v))
+            return v;
+        return SeedLimit(tier, group, window);
     }
 
     /// <summary>Rounded once here; level and label are both read from this value so they never disagree.</summary>
-    public static int Percent(int steps, int limit) =>
-        limit <= 0 ? 0 : (int)Math.Round(steps * 100.0 / limit, MidpointRounding.AwayFromZero);
+    public static int Percent(double used, double limit) =>
+        limit <= 0 || used <= 0 ? 0 : (int)Math.Round(used * 100.0 / limit, MidpointRounding.AwayFromZero);
 
     public static string Level(int pct) => pct >= LimitAtPercent ? "crit" : pct >= WarnAtPercent ? "warn" : "ok";
 
-    /// <summary>Row status pill: limit &gt; near &gt; running &gt; idle, judged on the tighter of the two windows.</summary>
-    public static string Status(bool isRunning, int pct5h, int pct7d)
+    /// <summary>Row status pill: limit &gt; near &gt; running &gt; idle, judged on the worst of the bars.</summary>
+    public static string Status(bool isRunning, params int[] percents)
     {
-        var worst = Math.Max(pct5h, pct7d);
+        var worst = percents.Length == 0 ? 0 : percents.Max();
         if (worst >= LimitAtPercent) return "limit";
         if (worst >= WarnAtPercent) return "near";
         return isRunning ? "running" : "idle";
     }
-
-    /// <summary>
-    /// Calls that leave the 7-day window together: everything within this span after the oldest call in the
-    /// window. One 5-hour window, the unit the 7-day estimate is built from (16 of them). A single call is about
-    /// 0.05% of a Pro week, so "when the oldest call leaves" alone would almost never move the bar.
-    /// </summary>
-    public static readonly TimeSpan FalloffBatch = TimeSpan.FromHours(5);
-
-    public static readonly TimeSpan Week = TimeSpan.FromDays(7);
-
-    /// <summary>
-    /// Rolling 7-day falloff, the 7-day twin of the 5-hour reset time: when the oldest batch of calls has slid out
-    /// of the window, and what the bar reads then. Counts a call while it is at most 7 days old (same as
-    /// AccountUsageTracker), so a batch is gone once its last call is 7 days old; <see cref="RollingFalloff.In"/>
-    /// is that moment minus now (zero when it is leaving right now). Null when the window holds no calls.
-    /// Local estimate only: Google's own weekly reset is not known to the app.
-    /// </summary>
-    public static RollingFalloff? Falloff7d(IReadOnlyList<DateTime> stepTimesUtc, DateTime nowUtc, int limit7d)
-    {
-        var cutoff = nowUtc - Week;
-        var inWindow = stepTimesUtc.Where(t => t >= cutoff).ToList();
-        if (inWindow.Count == 0)
-            return null;
-
-        var oldest = inWindow.Min();
-        var batchEnd = inWindow.Where(t => t <= oldest + FalloffBatch).Max();
-        var remaining = inWindow.Count(t => t > batchEnd);
-        var leaves = batchEnd + Week;
-        return new RollingFalloff(leaves > nowUtc ? leaves - nowUtc : TimeSpan.Zero, Percent(remaining, limit7d));
-    }
 }
 
-/// <summary>When the oldest batch of calls leaves the rolling 7-day window, and the percentage after that.</summary>
-public sealed record RollingFalloff(TimeSpan In, int PercentAfter);
+/// <summary>
+/// Google's windows are fixed: one starts at the first use after the previous one ended and lasts exactly its
+/// duration, then everything resets at once. They do not roll.
+/// </summary>
+public static class FixedWindows
+{
+    /// <summary>
+    /// Start of the latest window, walking <paramref name="sortedTimesUtc"/> (ascending) from <paramref name="anchorUtc"/>
+    /// (a known window start, or null to start at the first event). An anchor in the future is treated as no anchor,
+    /// so it cannot pin a window or swallow the events before it. An anchor whose window has ended is still kept:
+    /// events before it are ignored, so they cannot rebuild a phantom window, and the next window opens at the first
+    /// event at or after anchor + duration (R3-1). A new window opens at the first event at or after the previous
+    /// start + duration, however long the gap. Null when there is neither a usable anchor nor an event.
+    /// </summary>
+    public static DateTime? LatestStart(DateTime? anchorUtc, IEnumerable<DateTime> sortedTimesUtc, TimeSpan duration, DateTime nowUtc)
+    {
+        var anchor = anchorUtc is { } a && a <= nowUtc ? a : (DateTime?)null;
+        DateTime? start = anchor;
+        foreach (var t in sortedTimesUtc)
+        {
+            if (t > nowUtc) break;
+            if (anchor.HasValue && t < anchor.Value) continue;
+            if (start == null || t >= start.Value + duration)
+                start = t;
+        }
+        return start;
+    }
+
+    /// <summary>The window that is open at <paramref name="nowUtc"/> (start, reset), or null when it has ended.</summary>
+    public static (DateTime Start, DateTime Reset)? Open(DateTime? latestStartUtc, TimeSpan duration, DateTime nowUtc)
+    {
+        if (latestStartUtc is not { } s || s > nowUtc) return null;
+        var reset = s + duration;
+        return nowUtc < reset ? (s, reset) : null;
+    }
+
+    /// <summary>Sum of the costs with fromUtc &lt;= time &lt;= toUtc.</summary>
+    public static double CostBetween(IEnumerable<(DateTime TimeUtc, double Cost)> events, DateTime fromUtc, DateTime toUtc) =>
+        events.Where(e => e.TimeUtc >= fromUtc && e.TimeUtc <= toUtc).Sum(e => e.Cost);
+
+    /// <summary>
+    /// The exclusive lower bound for "what was spent after an official reading": one tick after it. A response that
+    /// lands exactly on the read time is already inside Google's number, and <see cref="CostBetween"/> includes both
+    /// ends, so counting it again would double it.
+    /// </summary>
+    public static DateTime After(DateTime readAtUtc) => readAtUtc.AddTicks(1);
+}
+
+/// <summary>
+/// Turns official readings into limits for every account of the same tier: for a bucket with
+/// remaining_fraction &lt;= 0.95 and local cost &gt; 0 inside the official window, limit = cost / (1 - remaining);
+/// the stored value is an exponential moving average of those samples.
+/// </summary>
+public static class QuotaCalibration
+{
+    /// <summary>Buckets with more than this left carry too little signal (a rounding error would dominate).</summary>
+    public const double MaxRemainingForSample = 0.95;
+    /// <summary>Weight of a new sample in the moving average.</summary>
+    public const double Alpha = 0.3;
+
+    public static string Key(string? tier, QuotaGroup group, QuotaWindow window) =>
+        $"{UsageLimits.TierKey(tier)}|{QuotaGroups.Key(group)}|{QuotaGroups.Key(window)}";
+
+    /// <summary>One limit sample, or null when the reading cannot be used (too much left, no local cost, bad numbers).</summary>
+    public static double? Sample(double localCostInOfficialWindow, double remainingFraction)
+    {
+        if (!double.IsFinite(localCostInOfficialWindow) || localCostInOfficialWindow <= 0) return null;
+        if (!double.IsFinite(remainingFraction) || remainingFraction < 0 || remainingFraction > MaxRemainingForSample) return null;
+        return localCostInOfficialWindow / (1 - remainingFraction);
+    }
+
+    /// <summary>
+    /// Moving-average update. The first sample (no previous value) is taken as is: averaging it with the seed would
+    /// keep a build-time guess in the value for many readings, while the sample is a real measurement.
+    /// </summary>
+    public static double Update(double? previous, double sample) =>
+        previous is { } p && p > 0 && double.IsFinite(p) ? p + Alpha * (sample - p) : sample;
+}

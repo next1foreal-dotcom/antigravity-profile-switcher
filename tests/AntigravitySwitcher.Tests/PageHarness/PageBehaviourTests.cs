@@ -255,21 +255,74 @@ public class PageBehaviourTests
         Assert.Equal("False", S(r, "focusInList"));
     }
 
-    // ---------- 7-day falloff ----------
+    // ---------- AGS-6: model groups, official vs estimate ----------
 
     [Fact]
-    public void SevenDayBar_ShowsWhenItFallsBackAndToWhat_InBothLanguages_OnlyWithUsage()
+    public void Rows_ShowBothGroups_ClaudeGptFirst_OfficialMarks_DisabledAndResets_InBothLanguages()
     {
-        var r = Run("falloff");
+        var r = Run("quota");
         var en = r.GetProperty("en").EnumerateArray().ToList();
         var zh = r.GetProperty("zh").EnumerateArray().ToList();
+        string Cell(JsonElement row, int i, string prop) => S(row.GetProperty("cells")[i], prop);
 
-        Assert.Equal("61% in 2d 5h", S(en[0], "fall"));
-        Assert.Equal("64%", S(en[0], "pct"));
-        Assert.Contains("Not Google's weekly quota reset", S(en[0], "title"));
-        Assert.Equal("2天5时后 → 61%", S(zh[0], "fall"));
-        Assert.Contains("不是 Google 的周额度重置时间", S(zh[0], "title"));
-        Assert.Equal(JsonValueKind.Null, en[1].GetProperty("fall").ValueKind);   // no usage, no falloff
-        Assert.DoesNotContain("weekly", S(en[1], "title"));
+        Assert.Equal(new[] { "claudeGpt:Claude/GPT", "gemini:Gemini" }, en[0].GetProperty("groups").EnumerateArray().Select(x => x.GetString()));
+        Assert.Equal(4, en[0].GetProperty("cells").GetArrayLength());
+        // official row: disabled 5h bucket, full weekly with its fixed reset, the Official mark
+        Assert.Equal("5hDisabled", Cell(en[0], 0, "text"));
+        Assert.Contains("off", Cell(en[0], 0, "cls"));
+        Assert.Contains("crit", Cell(en[0], 0, "cls"));
+        Assert.Equal("100%", Cell(en[0], 0, "width"));
+        Assert.Equal("Week100%22h8m", Cell(en[0], 1, "text"));
+        Assert.Contains("Official", Cell(en[0], 1, "title"));
+        Assert.Contains("resets in 22h 8m", Cell(en[0], 1, "title"));
+        Assert.Equal("Week96%23h38m", Cell(en[0], 3, "text"));
+        Assert.Equal("Official", S(en[0], "src"));
+        Assert.Equal("True", S(en[0], "srcOfficial"));
+        Assert.Contains("st-limit", S(en[0], "pill"));
+        // estimate row: resets in the compact format, days for the weekly window, the worst bar drives the pill
+        Assert.Equal("5h34%3h7m", Cell(en[1], 0, "text"));
+        Assert.Equal("Week41%6d19h", Cell(en[1], 1, "text"));
+        Assert.Contains("warn", Cell(en[1], 3, "cls"));
+        Assert.Contains("Estimate", Cell(en[1], 3, "title"));
+        Assert.Equal("Estimate", S(en[1], "src"));
+        Assert.Equal("False", S(en[1], "srcOfficial"));
+        Assert.Contains("st-near", S(en[1], "pill"));
+        // a row without any quota still draws both groups with empty tracks
+        Assert.Equal(4, en[2].GetProperty("cells").GetArrayLength());
+        Assert.All(en[2].GetProperty("cells").EnumerateArray(), c => Assert.Contains("zero", S(c, "cls")));
+        Assert.Equal("False", S(r, "oldFieldsInDom"));
+        Assert.Contains("not Google's official quota", S(r, "estTip"));
+        Assert.Contains("非 Google 官方额度", S(r, "zhEstTip"));
+
+        Assert.Equal("5h已停用", Cell(zh[0], 0, "text"));
+        Assert.Equal("本周100%22时8分", Cell(zh[0], 1, "text"));
+        Assert.Equal("官方", S(zh[0], "src"));
+        Assert.Equal("估算", S(zh[1], "src"));
+        Assert.Equal("本周41%6天19时", Cell(zh[1], 1, "text"));
+        Assert.Contains("22时8分后重置", Cell(zh[0], 1, "title"));
+
+        // row height unchanged: the two-group grid is exactly as tall as the old two-bar column. Base d2d1750 measures
+        // row 67 px / usage column 47 px in this same headless harness (docs/design/impl/ags6/evidence/row-height.json).
+        foreach (var row in en.Concat(zh))
+        {
+            Assert.Equal(47, row.GetProperty("usageH").GetInt32());
+            Assert.Equal(67, row.GetProperty("rowH").GetInt32());
+        }
+    }
+
+    [Fact]
+    public void OfficialAgySwitch_IsAPressedTitleBarButton_ThatAsksTheHost_AndFollowsTheHostState()
+    {
+        var r = Run("agyToggle");
+        Assert.Equal("true", S(r, "before.pressed"));
+        Assert.Equal("Read quota with official agy", S(r, "before.label"));
+        var posted = r.GetProperty("posted").EnumerateArray().ToList();
+        Assert.Single(posted);
+        Assert.Equal("setQuotaSource", S(posted[0], "action"));
+        Assert.Equal("False", S(posted[0], "official"));
+        Assert.Equal("false", S(r, "afterClick"));
+        Assert.Equal("true", S(r, "hostOn"));
+        Assert.Equal("false", S(r, "hostOff"));
+        Assert.Equal("用官方 agy 查询额度", S(r, "zhLabel"));
     }
 }
