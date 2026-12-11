@@ -15,7 +15,8 @@ public sealed record DashboardInputs(
     bool HideDefaultProfile,
     StatusMessage? Status,
     UiPreferencesState Preferences,
-    bool ReadQuotaWithAgy = true);
+    bool ReadQuotaWithAgy = true,
+    Func<AccountProfile, OfficialLink>? GetOfficialLink = null);
 
 public static class DashboardStateBuilder
 {
@@ -65,7 +66,8 @@ public static class DashboardStateBuilder
                 UsageStatus: UsageLimits.Status(running, percents),
                 // only the colour slot (0..4), not the full hash of the real id (AGS-4-CR1 N3)
                 AvatarSeed: PrivacyMask.AvatarSlot(p.Id),
-                Quota: quota);
+                Quota: quota,
+                OfficialLink: LinkText(input.GetOfficialLink?.Invoke(p) ?? (p.IsDefaultProfile ? Services.OfficialLink.Unavailable : Services.OfficialLink.Unknown)));
         }).ToList();
 
         bool hasActiveSession = input.Profiles.Any(IsRunning);
@@ -89,6 +91,16 @@ public static class DashboardStateBuilder
             Accounts: accounts,
             ReadQuotaWithAgy: input.ReadQuotaWithAgy);
     }
+
+    /// <summary>The page's names for <see cref="Services.OfficialLink"/>; not-checked-yet reads as not connected.</summary>
+    public static string LinkText(OfficialLink link) => link switch
+    {
+        Services.OfficialLink.Connected => "connected",
+        Services.OfficialLink.Mismatch => "mismatch",
+        Services.OfficialLink.Error => "error",
+        Services.OfficialLink.Unavailable => "unavailable",
+        _ => "none",
+    };
 
     private static GroupQuotaState ToState(GroupQuota q) => new(
         Group: q.Group == QuotaGroup.ClaudeGpt ? "claudeGpt" : "gemini",

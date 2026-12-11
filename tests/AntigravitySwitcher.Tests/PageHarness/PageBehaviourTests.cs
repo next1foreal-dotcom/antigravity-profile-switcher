@@ -212,8 +212,9 @@ public class PageBehaviourTests
         Assert.Equal("false", S(r, "closedExpanded"));
         Assert.Equal("true", S(r, "open.expanded"));
         Assert.Equal("edit", S(r, "open.focus"));
-        Assert.Equal(new[] { "edit", "relogin", "delete" }, r.GetProperty("open").GetProperty("items").EnumerateArray().Select(x => x.GetString()));
-        Assert.Equal("relogin", S(r, "down"));
+        // AGS-7: a not-yet-connected account also offers "Connect official quota", walked like every other item
+        Assert.Equal(new[] { "edit", "connectOfficial", "relogin", "delete" }, r.GetProperty("open").GetProperty("items").EnumerateArray().Select(x => x.GetString()));
+        Assert.Equal("connectOfficial", S(r, "down"));
         Assert.Equal("delete", S(r, "end"));
         Assert.Equal("edit", S(r, "home"));
         Assert.Equal("delete", S(r, "upWraps"));
@@ -324,5 +325,58 @@ public class PageBehaviourTests
         Assert.Equal("true", S(r, "hostOn"));
         Assert.Equal("false", S(r, "hostOff"));
         Assert.Equal("用官方 agy 查询额度", S(r, "zhLabel"));
+    }
+    // ---------- AGS-7: official quota per account ----------
+
+    [Fact]
+    public void RowMenu_OffersConnectOfficialQuota_ShowsConnectedAsAState_AndMarksAMismatch()
+    {
+        var r = Run("officialLink");
+        string[] Menu(string id) => r.GetProperty("menus").GetProperty(id).EnumerateArray().Select(x => x.GetString()!).ToArray();
+        Assert.Equal(new[] { "edit", "connected(disabled)", "relogin", "delete" }, Menu("c1"));
+        Assert.Equal(new[] { "edit", "connectOfficial", "relogin", "delete" }, Menu("n1"));
+        Assert.Equal(new[] { "edit", "connectOfficial", "relogin", "delete" }, Menu("m1"));
+        Assert.Equal(new[] { "edit", "connectOfficial", "relogin", "delete" }, Menu("e1"));
+        Assert.Equal(new[] { "edit", "delete" }, Menu("default"));          // the primary profile has no folder of its own
+
+        Assert.Equal("Connect official quota", S(r, "connectText"));
+        Assert.Contains("Open the link in the browser that is signed in to this account", S(r, "connectTip"));
+        var posted = r.GetProperty("postedConnect").EnumerateArray().ToList();
+        Assert.Single(posted);
+        Assert.Equal(("connectOfficialQuota", "n1"), (S(posted[0], "action"), S(posted[0], "id")));
+        Assert.Equal("False", S(r, "menuOpenAfterConnect"));
+        Assert.Equal("Official quota connected", S(r, "connectedText"));
+        Assert.Equal("0", S(r, "postedConnected"));                         // the state line is not an action
+
+        // the row: official bars for the connected account, "Estimate" for the others, the mismatch spelled out
+        Assert.Equal("Official", S(r, "en.c1.text"));
+        Assert.Equal("Estimate", S(r, "en.n1.text"));
+        Assert.Equal("Estimate", S(r, "en.e1.text"));                       // an error stays quiet
+        Assert.Equal("Signed in as a different account", S(r, "en.m1.text"));
+        Assert.Contains("mismatch", S(r, "en.m1.cls"));
+        Assert.Contains("stay the estimate", S(r, "en.m1.title"));
+        Assert.Contains("Official as of", S(r, "tip"));
+        Assert.Contains("plus estimate since", S(r, "tip"));
+        Assert.Equal("官方登录与账号不一致", S(r, "zh.m1.text"));
+        Assert.Equal("官方", S(r, "zh.c1.text"));
+        Assert.Equal("连接官方额度", S(r, "zhConnect"));
+        Assert.Contains("已登录此账号的浏览器", S(r, "zhConnectTip"));
+        Assert.Equal("已连接官方额度", S(r, "zhConnected"));
+
+        var priv = r.GetProperty("postedPrivacy").EnumerateArray().ToList();
+        Assert.Single(priv);
+        Assert.Equal(("connectOfficialQuota", "p-aaaaaaaaaaaa"), (S(priv[0], "action"), S(priv[0], "id")));
+    }
+
+    [Fact]
+    public void PrivacyMode_KeepsTheMismatchMark_ItIsAFixedSentenceNotAnIdentity()
+    {
+        var r = Run("officialLink");
+        var pm = r.GetProperty("privMismatch");
+        Assert.Equal("Signed in as a different account", S(pm, "text"));
+        Assert.Contains("mismatch", S(pm, "cls"));
+        Assert.Equal("True", S(pm, "shown"));
+        Assert.Equal("False", S(pm, "blurred"));
+        Assert.Equal("False", S(pm, "pending"));
     }
 }

@@ -7,11 +7,16 @@ using System.Text.RegularExpressions;
 namespace AntigravitySwitcher.Core.Services;
 
 // The ONLY place in the app that starts the official agy CLI, and the only process the usage code may start.
-// Two fixed commands, nothing else: no string-argument API exists, so no caller can pass other arguments.
+// Three fixed argument sets, nothing else: no string-argument API exists, so no caller can pass other arguments.
+//   login --status, usage --json : hidden, output captured, 30 s timeout (AgyProcessRunner.RunAsync)
+//   login --no-browser           : visible console, nothing captured, never typed into (AgyProcessRunner.RunConnectConsoleAsync),
+//                                  reached only from the user's "Connect official quota" click (OfficialQuotaReader.Connect).
+// Every start runs agy inside one account's profile folder: HOME and USERPROFILE = that folder, file sign-in forced,
+// auto-update off. The global sign-in is never used.
 // Guarded by UiContractTests.UsageComesFromLocalLogsOnly_... and UiContractTests.AgyIsOnlyEverStartedWith...
 // (every string literal in this file is on an allowlist there).
 
-/// <summary>The two agy commands the app may run. There is no third.</summary>
+/// <summary>The two hidden agy commands the app may run. The sign-in has its own entry point (see <see cref="AgyCommands.ConnectArguments"/>).</summary>
 public enum AgyCommand { LoginStatus, UsageJson }
 
 public static class AgyCommands
@@ -19,29 +24,45 @@ public static class AgyCommands
     /// <summary>Minimum agy version with <c>usage --json</c>.</summary>
     public static readonly Version MinimumVersion = new(1, 5, 22);
 
-    /// <summary>Hard timeout for one launch.</summary>
+    /// <summary>Hard timeout for one hidden launch. The visible sign-in has none: the user closes it.</summary>
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
     public const string AutoUpdateEnvName = "AGY_CLI_DISABLE_AUTO_UPDATE";
     public const string AutoUpdateEnvValue = "true";
+    /// <summary>Makes agy keep its sign-in in a file under HOME instead of the global Windows sign-in.</summary>
+    public const string FileSignInEnvName = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE";
+    public const string FileSignInEnvValue = "true";
+    public const string HomeEnvName = "HOME";
+    public const string UserProfileEnvName = "USERPROFILE";
     public const string ExeName = "agy.exe";
 
-    /// <summary>Fixed argument sets. Anything that is not one of the two enum values is refused.</summary>
+    /// <summary>Fixed argument sets of the hidden commands. Anything that is not one of the two enum values is refused.</summary>
     public static IReadOnlyList<string> Arguments(AgyCommand command) => command switch
     {
         AgyCommand.LoginStatus => new[] { "login", "--status" },
         AgyCommand.UsageJson => new[] { "usage", "--json" },
-        _ => throw new ArgumentOutOfRangeException(nameof(command), "agy may only run login --status or usage --json."),
+        _ => throw new ArgumentOutOfRangeException(nameof(command), "agy may only run login --status or usage --json hidden."),
     };
+
+    /// <summary>The third and last argument set: the sign-in, only in a visible console the user started with a click.</summary>
+    public static IReadOnlyList<string> ConnectArguments() => new[] { "login", "--no-browser" };
 }
 
-/// <summary>Exit code and captured output of one agy launch; TimedOut means it was killed after 30 s.</summary>
+/// <summary>Exit code and captured output of one hidden agy launch; TimedOut means it was killed after 30 s.</summary>
 public sealed record AgyRunResult(int ExitCode, string StdOut, string StdErr, bool TimedOut);
 
 /// <summary>Seam for tests: they pass a fake, so no test ever starts the real agy.</summary>
 public interface IAgyRunner
 {
-    Task<AgyRunResult> RunAsync(string agyExePath, AgyCommand command, CancellationToken ct = default);
+    /// <summary>One hidden command, run inside <paramref name="profileHome"/>.</summary>
+    Task<AgyRunResult> RunAsync(string agyExePath, AgyCommand command, string profileHome, CancellationToken ct = default);
+
+    /// <summary>
+    /// The visible <c>login --no-browser</c> console for <paramref name="profileHome"/>. The returned task completes when the
+    /// console exits (the user closes it); its output is never read and nothing is typed into it. No timeout, no kill.
+    /// The console is started before this returns: a start that fails throws here, not later in the task.
+    /// </summary>
+    Task RunConnectConsoleAsync(string agyExePath, string profileHome);
 }
 
 public sealed class AgyProcessRunner : IAgyRunner
@@ -51,38 +72,69 @@ public sealed class AgyProcessRunner : IAgyRunner
     public AgyProcessRunner(TimeSpan? timeout = null) => _timeout = timeout ?? AgyCommands.Timeout;
 
     /// <summary>
-    /// The start info for one launch: an absolute path to a file named agy.exe, one of the two fixed argument sets,
-    /// auto-update off, no window, no shell, output captured. Throws for anything else (nothing is started).
+    /// The start info for one hidden launch: an absolute path to a file named agy.exe, one of the two fixed argument sets,
+    /// the profile environment, no window, no shell, output captured. Throws for anything else (nothing is started).
     /// </summary>
-    public static ProcessStartInfo BuildStartInfo(string agyExePath, AgyCommand command)
+    public static ProcessStartInfo BuildStartInfo(string agyExePath, AgyCommand command, string profileHome) =>
+        Create(agyExePath, AgyCommands.Arguments(command), profileHome, visible: false);   // Arguments throws for an unknown command
+
+    /// <summary>
+    /// The start info for the sign-in: <c>login --no-browser</c> in its own visible console (no shell, no redirection), with
+    /// the same profile environment. Only <see cref="RunConnectConsoleAsync"/> uses it.
+    /// </summary>
+    public static ProcessStartInfo BuildConnectStartInfo(string agyExePath, string profileHome) =>
+        Create(agyExePath, AgyCommands.ConnectArguments(), profileHome, visible: true);
+
+    private static ProcessStartInfo Create(string agyExePath, IReadOnlyList<string> args, string profileHome, bool visible)
     {
-        var args = AgyCommands.Arguments(command);   // throws for an unknown command
         if (string.IsNullOrWhiteSpace(agyExePath) || !Path.IsPathFullyQualified(agyExePath)
             || !string.Equals(Path.GetFileName(agyExePath), AgyCommands.ExeName, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("agy must be started by its absolute path to agy.exe.", nameof(agyExePath));
+        if (string.IsNullOrWhiteSpace(profileHome) || !Path.IsPathFullyQualified(profileHome))
+            throw new ArgumentException("agy must run inside an account's profile folder (an absolute path).", nameof(profileHome));
 
         var psi = new ProcessStartInfo(agyExePath)
         {
             UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            RedirectStandardInput = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
+            CreateNoWindow = !visible,
+            RedirectStandardOutput = !visible,
+            RedirectStandardError = !visible,
+            RedirectStandardInput = !visible,
             WorkingDirectory = Path.GetDirectoryName(agyExePath)!,
         };
+        if (!visible)
+        {
+            psi.StandardOutputEncoding = Encoding.UTF8;
+            psi.StandardErrorEncoding = Encoding.UTF8;
+        }
         foreach (var a in args)
             psi.ArgumentList.Add(a);
+        psi.Environment[AgyCommands.HomeEnvName] = profileHome;
+        psi.Environment[AgyCommands.UserProfileEnvName] = profileHome;
+        psi.Environment[AgyCommands.FileSignInEnvName] = AgyCommands.FileSignInEnvValue;
         psi.Environment[AgyCommands.AutoUpdateEnvName] = AgyCommands.AutoUpdateEnvValue;
         return psi;
     }
 
-    public async Task<AgyRunResult> RunAsync(string agyExePath, AgyCommand command, CancellationToken ct = default)
+    /// <summary>The one process start in this file; both entry points below go through it.</summary>
+    private static Process Launch(ProcessStartInfo psi)
     {
-        var psi = BuildStartInfo(agyExePath, command);
-        using var proc = new Process { StartInfo = psi };
-        proc.Start();
+        var proc = new Process { StartInfo = psi };
+        try
+        {
+            proc.Start();
+            return proc;
+        }
+        catch
+        {
+            proc.Dispose();
+            throw;
+        }
+    }
+
+    public async Task<AgyRunResult> RunAsync(string agyExePath, AgyCommand command, string profileHome, CancellationToken ct = default)
+    {
+        using var proc = Launch(BuildStartInfo(agyExePath, command, profileHome));
         try { proc.StandardInput.Close(); } catch { /* the CLI never reads input; closing it avoids a prompt hanging */ }
         // Both pipes are drained concurrently so a full stderr buffer cannot block the child.
         var stdout = proc.StandardOutput.ReadToEndAsync(ct);
@@ -99,6 +151,19 @@ public sealed class AgyProcessRunner : IAgyRunner
             return new AgyRunResult(-1, string.Empty, string.Empty, TimedOut: true);
         }
         return new AgyRunResult(proc.ExitCode, await SafeAsync(stdout), await SafeAsync(stderr), TimedOut: false);
+    }
+
+    public Task RunConnectConsoleAsync(string agyExePath, string profileHome)
+    {
+        // visible console: the user pastes the code there; the app only notices that it exited.
+        // The start happens here, synchronously: a console that cannot be started throws to the caller.
+        var proc = Launch(BuildConnectStartInfo(agyExePath, profileHome));
+        return WaitThenDisposeAsync(proc);
+    }
+
+    private static async Task WaitThenDisposeAsync(Process proc)
+    {
+        using (proc) await proc.WaitForExitAsync().ConfigureAwait(false);
     }
 
     private static async Task<string> SafeAsync(Task<string> t)

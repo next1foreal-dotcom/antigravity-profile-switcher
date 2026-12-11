@@ -122,6 +122,10 @@ button:disabled{opacity:.4;cursor:default;transform:none!important;filter:none!i
 .pop-item:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 .pop-item.danger{color:var(--danger)} .pop-item.danger:hover{background:var(--danger-bg)}
 .pop-sep{height:6px}
+/* AGS-7: "Official quota connected" is a state, not an action: no hover fill, a check in front */
+.pop-item.done{gap:8px;align-items:center;color:var(--ink-2);cursor:default}
+.pop-item.done:hover{background:none}
+.pop-item.done svg{width:12px;height:12px;flex:none;color:var(--k-mem)}
 
 /* sheets */
 .scrim{position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;padding:24px;
@@ -276,6 +280,15 @@ html.priv-pending :is(.masthead,.hero-meta,.r-name,.r-meta,.av,.status,#rowMenu,
 .st i{flex:none}
 .src{flex:none;font-size:10.5px;font-weight:500;letter-spacing:.02em;color:var(--ink-3);white-space:nowrap}
 .src.official{color:var(--ink);font-weight:600}
+/* AGS-7: agy in this account's folder is signed in as someone else: the bars stay the estimate, the mark says why.
+   It may shorten (full text in its tooltip); the 5h-activity text gives way first. */
+.src.mismatch{display:inline-flex;align-items:center;gap:5px;min-width:0;flex:0 1 auto;color:var(--ink-2)}
+.src.mismatch i{flex:none;width:6px;height:6px;border-radius:50%;background:var(--k-sys)}
+.src.mismatch span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* on a mismatch row the mark gets the room: the 5h-activity text is left out (the bars still show the estimate) and the
+   pill shows its dot and colour only (its text is in its tooltip), so it is never squeezed to a single letter */
+.r-sub.mm .r-sub-t{display:none}
+.r-sub.mm .st .st-t{display:none}
 /* status pill: running / idle / near the estimate / at the estimate */
 .st{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:500;padding:2px 8px;border-radius:980px;flex:none;min-width:0;white-space:nowrap;
   --st:var(--ink-3);background:color-mix(in srgb,var(--st) 14%,transparent);color:var(--ink-2)}
@@ -459,13 +472,16 @@ const I18N = {
     sheetDesc: "Opens a new Antigravity window so you can sign in with Google in your browser. Chats and skills stay shared across accounts.",
     fName: "Name", fNamePh: "e.g. Work Ultra", fSub: "Note or email (optional)", fSubPh: "user@gmail.com",
     fPlan: "Plan", planAuto: "Auto", fShare: "Share chat history, projects, and skills",
-    estimate: "Estimated", estimateTip: "Bars marked Estimate come from Antigravity's logs on this PC; not Google's official quota. Bars marked Official are read with Google's agy CLI for the account it is signed into.",
+    estimate: "Estimated", estimateTip: "Bars marked Estimate come from Antigravity's logs on this PC; not Google's official quota. Bars marked Official are read with Google's agy CLI, signed in separately for each account (⋯ › Connect official quota).",
     grpClaude: "Claude/GPT", grpGemini: "Gemini", grpClaudeShort: "Claude", grpGeminiShort: "Gemini", win5h: "5h", win7d: "Week", win5hLong: "5-hour", win7dLong: "weekly",
     qDisabled: "Disabled", qDisabledShort: "Off", qTip: "{g} {w}: {p}", qUsed: "{p}% used", qResets: "resets in {r}",
     srcOfficial: "Official", srcEstimate: "Estimate",
-    srcOfficialSince: "Official as of {at}, plus estimate since", srcOfficialTip: "Google's own numbers, read with the official agy CLI (the account agy is signed into), plus this app's estimate of use since the last read.",
+    srcOfficialSince: "Official as of {at}, plus estimate since", srcOfficialTip: "Google's own numbers for this account, read with the official agy CLI signed in to this account, plus this app's estimate of use since the last read.",
     srcEstimateTip: "Estimated from this PC's logs (token cost in Google's fixed 5-hour and weekly windows).",
     agyToggle: "Read quota with official agy",
+    srcMismatch: "Signed in as a different account", srcMismatchTip: "agy in this account's folder is signed in to a different Google account, or this account's name and note hold no e-mail to compare. Its bars stay the estimate. Use ⋯ › Connect official quota to sign in again.",
+    menuConnect: "Connect official quota", menuConnectTip: "Opens agy's sign-in in a console. Open the link in the browser that is signed in to this account, then paste the code into the console.",
+    menuConnected: "Official quota connected",
     stRunning: "Running", stIdle: "Idle", stNear: "Near limit", stLimit: "At limit",
     cancel: "Cancel", save: "Save", openSignIn: "Open & sign in", errName: "Enter an account name.", errMasked: "That is a masked name. Type the real name.",
     fNameIdHint: "Privacy mode is on: the name you type becomes this account's identifier and is shown masked afterwards.",
@@ -486,7 +502,12 @@ const I18N = {
     st_updatingShare: "Updating shared chats for {n}…", st_updated: "Updated {n}",
     st_switching: "Switching to {n}…", st_active: "Active account: {n}",
     st_switchError: "Switch failed: {msg}", st_actionError: "Something went wrong: {msg}",
-    st_nameIsMask: "Not added: the name is a masked name. Type the real name."
+    st_nameIsMask: "Not added: the name is a masked name. Type the real name.",
+    st_connectOpened: "agy sign-in opened for {n}. Open the link in the browser signed in to this account, then paste the code.",
+    st_connectAlreadyOpen: "An agy sign-in is already open. Finish or close it first.",
+    st_connectUnavailable: "Could not open agy: the official agy CLI (1.5.22 or newer) was not found.",
+    st_connectOpening: "Opening agy sign-in for {n}…",
+    st_connectFailed: "agy was found, but its sign-in window could not be opened."
   }/*end:en*/,
   zh: /*i18n:zh*/{
     accounts: "账号", add: "添加账号", addFirst: "添加第一个账号",
@@ -511,13 +532,16 @@ const I18N = {
     sheetDesc: "会打开一个新的 Antigravity 窗口，在浏览器里用 Google 登录。聊天记录和技能在各账号间共享。",
     fName: "名称", fNamePh: "例如：工作 Ultra", fSub: "备注或邮箱（可选）", fSubPh: "user@gmail.com",
     fPlan: "套餐", planAuto: "自动", fShare: "共享聊天记录、项目和技能",
-    estimate: "估算", estimateTip: "标「估算」的用量来自本机 Antigravity 日志，非 Google 官方额度；标「官方」的由 Google 官方 agy 命令行为其登录的账号读取。",
+    estimate: "估算", estimateTip: "标「估算」的用量来自本机 Antigravity 日志，非 Google 官方额度；标「官方」的由 Google 官方 agy 命令行读取，每个账号单独登录（⋯ › 连接官方额度）。",
     grpClaude: "Claude/GPT", grpGemini: "Gemini", grpClaudeShort: "Claude", grpGeminiShort: "Gemini", win5h: "5h", win7d: "本周", win5hLong: "5 小时", win7dLong: "每周",
     qDisabled: "已停用", qDisabledShort: "停用", qTip: "{g} {w}：{p}", qUsed: "已用 {p}%", qResets: "{r}后重置",
     srcOfficial: "官方", srcEstimate: "估算",
-    srcOfficialSince: "官方数据（{at}）+ 之后的估算", srcOfficialTip: "Google 官方数据，由官方 agy 命令行读取（agy 当前登录的账号），加上本应用对上次读取之后用量的估算。",
+    srcOfficialSince: "官方数据（{at}）+ 之后的估算", srcOfficialTip: "此账号的 Google 官方数据，由登录了此账号的官方 agy 命令行读取，加上本应用对上次读取之后用量的估算。",
     srcEstimateTip: "基于本机日志估算（按 token 成本计入 Google 固定的 5 小时与每周窗口）。",
     agyToggle: "用官方 agy 查询额度",
+    srcMismatch: "官方登录与账号不一致", srcMismatchTip: "此账号文件夹里的 agy 登录的是另一个 Google 账号，或此账号的名称和备注里没有可核对的邮箱。用量仍为估算。可在 ⋯ › 连接官方额度 重新登录。",
+    menuConnect: "连接官方额度", menuConnectTip: "在命令行窗口里打开 agy 登录。请在已登录此账号的浏览器里打开链接，再把授权码粘贴到命令行窗口。",
+    menuConnected: "已连接官方额度",
     stRunning: "运行中", stIdle: "空闲", stNear: "接近上限", stLimit: "已达上限",
     cancel: "取消", save: "保存", openSignIn: "打开并登录", errName: "请输入账号名称。", errMasked: "这是打码后的名称，请输入真实名称。",
     fNameIdHint: "隐私模式已开启：名称会成为账号标识，保存后列表中显示为打码。",
@@ -538,7 +562,12 @@ const I18N = {
     st_updatingShare: "正在更新 {n} 的共享聊天…", st_updated: "已更新 {n}",
     st_switching: "正在切换到 {n}…", st_active: "当前账号：{n}",
     st_switchError: "切换失败：{msg}", st_actionError: "操作出错：{msg}",
-    st_nameIsMask: "未添加：名称是打码形态，请输入真实名称。"
+    st_nameIsMask: "未添加：名称是打码形态，请输入真实名称。",
+    st_connectOpened: "已为 {n} 打开 agy 登录。请在已登录此账号的浏览器里打开链接，再粘贴授权码。",
+    st_connectAlreadyOpen: "已有一个 agy 登录窗口，请先完成或关闭它。",
+    st_connectUnavailable: "无法打开 agy：未找到官方 agy 命令行（需 1.5.22 或更新）。",
+    st_connectOpening: "正在为 {n} 打开 agy 登录…",
+    st_connectFailed: "已找到 agy，但无法打开它的登录窗口。"
   }/*end:zh*/
 };
 
@@ -557,6 +586,7 @@ const ICON = {
   system: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="5.6"/><path d="M8 2.4v11.2A5.6 5.6 0 0 0 8 2.4Z" fill="currentColor"/></svg>',
   eye: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.6 8s2.4-4.6 6.4-4.6S14.4 8 14.4 8 12 12.6 8 12.6 1.6 8 1.6 8Z"/><circle cx="8" cy="8" r="2"/></svg>',
   eyeOff: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.1 3.7A6.3 6.3 0 0 1 8 3.4c4 0 6.4 4.6 6.4 4.6a11 11 0 0 1-1.7 2.2M10.2 11.9a5.8 5.8 0 0 1-2.2.7C4 12.6 1.6 8 1.6 8a11.4 11.4 0 0 1 2.6-3.1"/><path d="M6.6 6.6a2 2 0 0 0 2.8 2.8M2.4 2.4l11.2 11.2"/></svg>',
+  check: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.3l2.3 2.3 4.7-5"/></svg>',
   plus: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>',
   more: '<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>'
 };
@@ -839,7 +869,10 @@ function render(s) {
     else act = `<button class="b-soft" ${dis} data-act="switch" data-id="${id}">${esc(t("switchBtn"))}</button>`;
     const meter = quotaGrid(a);
     const off = isOfficial(a);
-    const src = `<span class="src${off ? " official" : ""}" title="${esc(t(off ? "srcOfficialTip" : "srcEstimateTip"))}">${esc(t(off ? "srcOfficial" : "srcEstimate"))}</span>`;
+    // AGS-7: agy signed in as a different account for this folder: say so instead of the plain "Estimate" mark
+    const src = a.officialLink === "mismatch" && !off
+      ? `<span class="src mismatch" title="${esc(t("srcMismatchTip"))}"><i></i><span>${esc(t("srcMismatch"))}</span></span>`
+      : `<span class="src${off ? " official" : ""}" title="${esc(t(off ? "srcOfficialTip" : "srcEstimateTip"))}">${esc(t(off ? "srcOfficial" : "srcEstimate"))}</span>`;
     const stKey = { running: "stRunning", near: "stNear", limit: "stLimit" }[a.usageStatus] || "stIdle";
     const pill = `<span class="st st-${esc(a.usageStatus || "idle")}" title="${esc(t(stKey))}"><i></i><span class="st-t">${esc(t(stKey))}</span></span>`;
     const pidTip = a.pids && a.pids.length ? ` title="${esc(t("pidTip", { p: a.pids.join(", ") }))}"` : "";
@@ -848,7 +881,7 @@ function render(s) {
       <div class="r-body">
         <div class="r-title"><span class="r-name"${pidTip}>${esc(a.displayName)}</span><span class="tier ${a.tierBadge === "ULTRA" ? "ultra" : ""}">${esc(tierText(a))}</span>
           <span class="r-meta">${esc(meta.join(" · "))}</span></div>
-        <div class="r-sub">${!a.isAuthenticated ? `<span class="flag"><i></i>${esc(t("notSignedIn"))}</span>` : pill}${src}<span class="r-sub-t">${esc(u.has ? u.left : u.idle)}</span></div>
+        <div class="r-sub${a.officialLink === "mismatch" && !off ? " mm" : ""}">${!a.isAuthenticated ? `<span class="flag"><i></i>${esc(t("notSignedIn"))}</span>` : pill}${src}<span class="r-sub-t">${esc(u.has ? u.left : u.idle)}</span></div>
       </div>
       ${meter}
       <div class="r-act">${act}</div>
@@ -890,6 +923,12 @@ function openRowMenu(btn, id) {
   const item = (act, key, cls = "") => `<button class="pop-item ${cls}" role="menuitem" tabindex="-1" data-act="${act}" data-id="${esc(a.id)}">${esc(t(key))}</button>`;
   let h = item("edit", "menuEdit");
   if (a.isRunning) h += item("stop", "menuClose");
+  // AGS-7: each account signs in to agy on its own. Connected = a state line; otherwise the click opens agy's sign-in.
+  const link = a.officialLink || "none";
+  if (link === "connected")
+    h += `<button class="pop-item done" role="menuitem" tabindex="-1" aria-disabled="true" data-act="connected" data-id="${esc(a.id)}">${ICON.check}<span>${esc(t("menuConnected"))}</span></button>`;
+  else if (link !== "unavailable")
+    h += `<button class="pop-item" role="menuitem" tabindex="-1" data-act="connectOfficial" data-id="${esc(a.id)}" title="${esc(t("menuConnectTip"))}">${esc(t("menuConnect"))}</button>`;
   h += '<div class="pop-sep"></div>';
   h += a.isDefaultProfile ? item("delete", "menuHide", "danger") : item("relogin", "menuRelogin") + item("delete", "menuRemove", "danger");
   m.innerHTML = h; m.classList.add("open");
@@ -1120,6 +1159,7 @@ document.addEventListener("click", e => {
     case "edit": closeMenu(false); openEditSheet(id); break;
     case "stop": closeMenu(true); sendCmd("stopProfile", { id }); break;
     case "relogin": closeMenu(true); sendCmd("reloginProfile", { id }); break;
+    case "connectOfficial": closeMenu(true); sendCmd("connectOfficialQuota", { id }); break;
     case "delete": closeMenu(false); openDeleteSheet(id); break;
   }
 });

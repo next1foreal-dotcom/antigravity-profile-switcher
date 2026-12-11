@@ -27,6 +27,7 @@ public sealed record StatusMessage(string Key, IReadOnlyDictionary<string, strin
         "st_switching", "st_active",
         "st_switchError", "st_actionError",
         "st_nameIsMask",
+        "st_connectOpened", "st_connectAlreadyOpen", "st_connectUnavailable",
     };
 
     private static StatusMessage Of(string key, string tone, params (string Name, string Value)[] args) =>
@@ -51,5 +52,11 @@ public sealed record StatusMessage(string Key, IReadOnlyDictionary<string, strin
     public static StatusMessage SwitchError(string detail) => Of("st_switchError", ToneError, ("msg", detail));
     // Add-account refused: the typed name is a mask (privacy mode), which must never become an account's name.
     public static StatusMessage NameIsMask() => Of("st_nameIsMask", ToneError);
+    // AGS-7: the user's "Connect official quota" click opened agy's sign-in console for this account, or could not.
+    public static StatusMessage ConnectOpened(string name) => Of("st_connectOpened", ToneAttention, ("n", name));
+    public static StatusMessage ConnectAlreadyOpen() => Of("st_connectAlreadyOpen", ToneAttention);
+    public static StatusMessage ConnectUnavailable() => Of("st_connectUnavailable", ToneError);
+    public static StatusMessage ConnectOpening(string name) => Of("st_connectOpening", ToneAttention, ("n", name));
+    public static StatusMessage ConnectFailed() => Of("st_connectFailed", ToneError);
     public static StatusMessage ActionError(string detail) => Of("st_actionError", ToneError, ("msg", detail));
 }

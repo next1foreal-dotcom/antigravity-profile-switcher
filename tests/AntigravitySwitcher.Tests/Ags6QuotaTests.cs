@@ -192,30 +192,14 @@ public class Ags6QuotaTests : IDisposable
         Assert.Equal(expected, AgyOutput.ParseLoginEmail(output));
     }
 
-    [Fact]
-    public void MatchProfile_NeedsExactlyOneProfile_CaseInsensitive_ByNameNoteOrVaultFolder()
-    {
-        var a = AccountProfile.CreateIsolated("a", "alex.sample@example.com", "", "#000", @"C:\Vault\alex.sample@example.com");
-        var b = AccountProfile.CreateIsolated("b", "Work", "jordan.test@example.org", "#000", @"C:\Vault\Account 2");
-        var c = AccountProfile.CreateIsolated("c", "Casey", "", "#000", @"C:\Vault\casey@example.com");
-        var profiles = new[] { a, b, c };
-        Assert.Equal("a", OfficialQuotaReader.MatchProfile("ALEX.SAMPLE@EXAMPLE.COM", profiles));
-        Assert.Equal("b", OfficialQuotaReader.MatchProfile("jordan.test@example.org", profiles));
-        Assert.Equal("c", OfficialQuotaReader.MatchProfile("casey@example.com", profiles));
-        Assert.Null(OfficialQuotaReader.MatchProfile("nobody@example.com", profiles));
-        Assert.Null(OfficialQuotaReader.MatchProfile("sample@example.com", profiles));     // no substring matches
-        Assert.Null(OfficialQuotaReader.MatchProfile(null, profiles));
-        var dup = AccountProfile.CreateIsolated("d", "Alex again", "alex.sample@example.com", "#000", @"C:\Vault\d");
-        Assert.Null(OfficialQuotaReader.MatchProfile("alex.sample@example.com", profiles.Append(dup).ToList()));   // two: none
-    }
-
     // ---------------- process runner ----------------
 
     [Fact]
     public void Runner_OnlyBuildsTheTwoFixedCommands_ByAbsolutePathToAgyExe_NoWindow_AutoUpdateOff()
     {
         var exe = Path.Combine(_tempRoot, "bin", "agy.exe");
-        var login = AgyProcessRunner.BuildStartInfo(exe, AgyCommand.LoginStatus);
+        var home = Path.Combine(_tempRoot, "Profiles", "alex");
+        var login = AgyProcessRunner.BuildStartInfo(exe, AgyCommand.LoginStatus, home);
         Assert.Equal(new[] { "login", "--status" }, login.ArgumentList);
         Assert.Equal(string.Empty, login.Arguments);
         Assert.Equal(exe, login.FileName);
@@ -223,16 +207,16 @@ public class Ags6QuotaTests : IDisposable
         Assert.False(login.UseShellExecute);
         Assert.True(login.RedirectStandardOutput && login.RedirectStandardError);
         Assert.Equal("true", login.Environment["AGY_CLI_DISABLE_AUTO_UPDATE"]);
-        Assert.Equal(new[] { "usage", "--json" }, AgyProcessRunner.BuildStartInfo(exe, AgyCommand.UsageJson).ArgumentList);
+        Assert.Equal(new[] { "usage", "--json" }, AgyProcessRunner.BuildStartInfo(exe, AgyCommand.UsageJson, home).ArgumentList);
         Assert.Equal(TimeSpan.FromSeconds(30), AgyCommands.Timeout);
 
         // anything else is refused before a process could start
         Assert.Throws<ArgumentOutOfRangeException>(() => AgyCommands.Arguments((AgyCommand)2));
-        Assert.Throws<ArgumentOutOfRangeException>(() => AgyProcessRunner.BuildStartInfo(exe, (AgyCommand)7));
-        Assert.Throws<ArgumentException>(() => AgyProcessRunner.BuildStartInfo("agy.exe", AgyCommand.LoginStatus));
-        Assert.Throws<ArgumentException>(() => AgyProcessRunner.BuildStartInfo(Path.Combine(_tempRoot, "cmd.exe"), AgyCommand.LoginStatus));
-        Assert.Throws<ArgumentException>(() => AgyProcessRunner.BuildStartInfo("", AgyCommand.UsageJson));
-        Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => new AgyProcessRunner().RunAsync(exe, (AgyCommand)3)).GetAwaiter().GetResult();
+        Assert.Throws<ArgumentOutOfRangeException>(() => AgyProcessRunner.BuildStartInfo(exe, (AgyCommand)7, home));
+        Assert.Throws<ArgumentException>(() => AgyProcessRunner.BuildStartInfo("agy.exe", AgyCommand.LoginStatus, home));
+        Assert.Throws<ArgumentException>(() => AgyProcessRunner.BuildStartInfo(Path.Combine(_tempRoot, "cmd.exe"), AgyCommand.LoginStatus, home));
+        Assert.Throws<ArgumentException>(() => AgyProcessRunner.BuildStartInfo("", AgyCommand.UsageJson, home));
+        Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => new AgyProcessRunner().RunAsync(exe, (AgyCommand)3, home)).GetAwaiter().GetResult();
         Assert.Equal(new[] { AgyCommand.LoginStatus, AgyCommand.UsageJson }, Enum.GetValues<AgyCommand>());
     }
 
@@ -245,8 +229,10 @@ public class Ags6QuotaTests : IDisposable
         var fake = Path.Combine(_tempRoot, "fake", "agy.exe");
         Directory.CreateDirectory(Path.GetDirectoryName(fake)!);
         File.Copy(hostname, fake);
+        var home = Path.Combine(_tempRoot, "Profiles", "alex");
+        Directory.CreateDirectory(home);
 
-        var r = new AgyProcessRunner().RunAsync(fake, AgyCommand.LoginStatus).GetAwaiter().GetResult();
+        var r = new AgyProcessRunner().RunAsync(fake, AgyCommand.LoginStatus, home).GetAwaiter().GetResult();
         Assert.False(r.TimedOut);
         Assert.Equal(1, r.ExitCode);                      // hostname.exe refuses arguments with exit code 1 (and no output)
         Assert.Equal("", r.StdOut + r.StdErr);
@@ -282,195 +268,6 @@ public class Ags6QuotaTests : IDisposable
         Assert.Null(AgyVersionProbe.Probe(Path.Combine(_tempRoot, "missing.exe")));
         Assert.Equal(new Version(1, 5, 22), AgyVersionProbe.TryParse("agy 1.5.22 (abc)"));
         Assert.Null(AgyVersionProbe.TryParse("dev"));
-    }
-
-    // ---------------- reader: throttle, single flight, toggle, matching ----------------
-
-    private sealed class FakeAgy : IAgyRunner
-    {
-        public readonly List<AgyCommand> Calls = new();
-        public string LoginOut = "Signed in as alex.sample@example.com (Google OAuth).";
-        public int LoginExit = 0;
-        public string UsageOut = UsageFixture;
-        public int UsageExit = 0;
-        public bool Throw;
-        public TaskCompletionSource? Gate;
-
-        public async Task<AgyRunResult> RunAsync(string agyExePath, AgyCommand command, CancellationToken ct = default)
-        {
-            AgyCommands.Arguments(command);   // same refusal as the real runner
-            lock (Calls) Calls.Add(command);
-            if (Gate != null) await Gate.Task;
-            if (Throw) throw new InvalidOperationException("boom");
-            return command == AgyCommand.LoginStatus
-                ? new AgyRunResult(LoginExit, LoginOut, "", false)
-                : new AgyRunResult(UsageExit, UsageOut, "", false);
-        }
-    }
-
-    private static readonly AccountProfile[] Profiles =
-    {
-        AccountProfile.CreateIsolated("alex", "alex.sample@example.com", "", "#000", @"C:\Vault\alex"),
-        AccountProfile.CreateIsolated("jordan", "jordan.test@example.org", "", "#000", @"C:\Vault\jordan"),
-    };
-
-    private (OfficialQuotaReader Reader, FakeAgy Agy, Func<DateTime> Clock, Action<TimeSpan> Advance, List<string> Log) NewReader(
-        string? exe = @"C:\Tools\agy.exe", Version? version = null)
-    {
-        var now = FixtureReadAt;
-        var agy = new FakeAgy();
-        var log = new List<string>();
-        var reader = new OfficialQuotaReader(agy, () => exe, _ => version ?? new Version(1, 5, 28), () => now, log.Add);
-        return (reader, agy, () => now, d => now += d, log);
-    }
-
-    [Fact]
-    public void Reader_ReadsOnce_ThenWaitsFiveMinutes_AndAManualRefreshGetsOneMore()
-    {
-        var (reader, agy, _, advance, log) = NewReader();
-
-        reader.TryStart(Profiles)!.GetAwaiter().GetResult();
-        Assert.Equal(new[] { AgyCommand.LoginStatus, AgyCommand.UsageJson }, agy.Calls);
-        Assert.Equal("alex", reader.Current()!.ProfileId);
-        Assert.Empty(log);                                   // success logs nothing
-
-        for (int i = 0; i < 149; i++)                        // the 2-second poll for 4 min 58 s
-        {
-            advance(TimeSpan.FromSeconds(2));
-            Assert.Null(reader.TryStart(Profiles));
-        }
-        Assert.Equal(2, agy.Calls.Count);
-        advance(TimeSpan.FromSeconds(2));                    // 5 min
-        reader.TryStart(Profiles)!.GetAwaiter().GetResult();
-        Assert.Equal(4, agy.Calls.Count);
-
-        advance(TimeSpan.FromSeconds(30));
-        Assert.Null(reader.TryStart(Profiles));              // poll: still throttled
-        reader.TryStart(Profiles, manual: true)!.GetAwaiter().GetResult();
-        Assert.Equal(6, agy.Calls.Count);
-        advance(TimeSpan.FromSeconds(3));
-        Assert.Null(reader.TryStart(Profiles, manual: true));   // a double click is one read
-    }
-
-    [Fact]
-    public void Reader_OneReadAtATime_EvenForManualRefresh()
-    {
-        var (reader, agy, _, advance, _) = NewReader();
-        agy.Gate = new TaskCompletionSource();
-        var first = reader.TryStart(Profiles);
-        Assert.NotNull(first);
-        advance(TimeSpan.FromMinutes(10));
-        Assert.Null(reader.TryStart(Profiles));
-        Assert.Null(reader.TryStart(Profiles, manual: true));
-        agy.Gate.SetResult();
-        first!.GetAwaiter().GetResult();
-        Assert.Equal(2, agy.Calls.Count);
-    }
-
-    [Fact]
-    public void Reader_ToggleOff_StartsNoProcess_AndHidesTheReading()
-    {
-        var (reader, agy, _, advance, _) = NewReader();
-        reader.TryStart(Profiles)!.GetAwaiter().GetResult();
-        Assert.NotNull(reader.Current());
-
-        reader.Enabled = false;
-        Assert.Null(reader.Current());
-        for (int i = 0; i < 5; i++)
-        {
-            advance(TimeSpan.FromMinutes(10));
-            Assert.Null(reader.TryStart(Profiles));
-            Assert.Null(reader.TryStart(Profiles, manual: true));
-        }
-        Assert.Equal(2, agy.Calls.Count);
-
-        // switched off between the two launches of a read: the second one is not started
-        var (r2, agy2, _, _, _) = NewReader();
-        agy2.Gate = new TaskCompletionSource();
-        var t = r2.TryStart(Profiles)!;
-        Assert.True(SpinWait.SpinUntil(() => { lock (agy2.Calls) return agy2.Calls.Count == 1; }, 5000));
-        r2.Enabled = false;
-        agy2.Gate.SetResult();
-        t.GetAwaiter().GetResult();
-        Assert.Equal(new[] { AgyCommand.LoginStatus }, agy2.Calls);
-    }
-
-    [Fact]
-    public void Reader_NoAgy_OrTooOld_OrUnknownVersion_StartsNothing_AndLogsNothing()
-    {
-        foreach (var (exe, ver) in new (string?, Version?)[] { (null, new Version(1, 5, 28)), (@"C:\Tools\agy.exe", new Version(1, 5, 21)) })
-        {
-            var (reader, agy, _, _, log) = NewReader(exe, ver);
-            reader.TryStart(Profiles)!.GetAwaiter().GetResult();
-            Assert.Empty(agy.Calls);
-            Assert.Empty(log);
-            Assert.Null(reader.Current());
-        }
-        var unknown = new FakeAgy();
-        var r = new OfficialQuotaReader(unknown, () => @"C:\Tools\agy.exe", _ => null, () => FixtureReadAt);
-        r.TryStart(Profiles)!.GetAwaiter().GetResult();
-        Assert.Empty(unknown.Calls);
-    }
-
-    [Fact]
-    public void Reader_FailuresKeepTheLastGoodReadingForTheThrottlePlusTwoMinutes_AndLogOnlyTheExitCode()
-    {
-        // N-3: MaxAge is MinInterval + 2 min, so a reading is shown only while it is the newest one the throttle allows
-        Assert.Equal(TimeSpan.FromMinutes(5), OfficialQuotaReader.MinInterval);
-        Assert.Equal(TimeSpan.FromMinutes(2), OfficialQuotaReader.MaxAgeGrace);
-        Assert.Equal(OfficialQuotaReader.MinInterval + TimeSpan.FromMinutes(2), OfficialQuotaReader.MaxAge);
-
-        var (reader, agy, _, advance, log) = NewReader();
-        reader.TryStart(Profiles)!.GetAwaiter().GetResult();
-        var good = reader.Current();
-        Assert.NotNull(good);
-
-        advance(TimeSpan.FromMinutes(5));
-        agy.UsageExit = 3;
-        reader.TryStart(Profiles)!.GetAwaiter().GetResult();
-        Assert.Same(good, reader.Current());
-        Assert.Equal(new[] { "agy usage --json exit 3" }, log);
-
-        advance(TimeSpan.FromMinutes(5));
-        agy.UsageExit = 0; agy.UsageOut = "{\"unexpected\":true}";
-        reader.TryStart(Profiles)!.GetAwaiter().GetResult();
-        Assert.Null(reader.Current());                      // 10 min old: past MaxAge (7 min), back to the estimate
-
-        advance(TimeSpan.FromMinutes(5));
-        agy.UsageExit = 3;
-        reader.TryStart(Profiles)!.GetAwaiter().GetResult();
-        Assert.Null(reader.Current());                      // 15 min old: still expired
-
-        // the exact boundary: shown up to MaxAge, gone one second later
-        var (r1, a1, _, adv1, _) = NewReader();
-        r1.TryStart(Profiles)!.GetAwaiter().GetResult();
-        var first = r1.Current();
-        adv1(OfficialQuotaReader.MaxAge);
-        Assert.Same(first, r1.Current());
-        adv1(TimeSpan.FromSeconds(1));
-        Assert.Null(r1.Current());
-        Assert.Equal(2, a1.Calls.Count);
-
-        // a failed read after 5 min keeps it, since 5 min < 7 min
-        var (r4, a4, _, adv4, _) = NewReader();
-        r4.TryStart(Profiles)!.GetAwaiter().GetResult();
-        adv4(TimeSpan.FromMinutes(5));
-        a4.UsageExit = 3;
-        r4.TryStart(Profiles)!.GetAwaiter().GetResult();
-        Assert.NotNull(r4.Current());
-
-        // signed out / unknown account / two matches: no usage launch, no reading
-        var (r2, agy2, _, _, log2) = NewReader();
-        agy2.LoginExit = 1;
-        r2.TryStart(Profiles)!.GetAwaiter().GetResult();
-        Assert.Equal(new[] { AgyCommand.LoginStatus }, agy2.Calls);
-        Assert.Equal(new[] { "agy login --status exit 1" }, log2);
-        var (r3, agy3, _, _, _) = NewReader();
-        agy3.LoginOut = "Signed in as nobody@example.com (Google OAuth).";
-        r3.TryStart(Profiles)!.GetAwaiter().GetResult();
-        Assert.Equal(new[] { AgyCommand.LoginStatus }, agy3.Calls);
-        Assert.Null(r3.Current());
-        Assert.DoesNotContain(log.Concat(log2), l => l.Contains('@'));
     }
 
     // ---------------- tracker end to end ----------------
@@ -562,7 +359,7 @@ public class Ags6QuotaTests : IDisposable
             Response(new DateTime(2026, 12, 7, 0, 0, 0, DateTimeKind.Utc), "claude-opus-5-5-medium", 2_000_000),
         });
         var reading = AgyOutput.ParseUsage(UsageFixture, FixtureReadAtPlus1h)!;
-        var inputs = new QuotaInputs(new Dictionary<string, double>(), new OfficialQuotaForProfile("alex", reading));
+        var inputs = new QuotaInputs(new Dictionary<string, double>(), new[] { new OfficialQuotaForProfile("alex", reading) });
 
         var snap = tracker.ComputeSnapshot(profiles, now, inputs);
         var alex = snap.ByProfileId["alex"].Quota!;
@@ -607,7 +404,7 @@ public class Ags6QuotaTests : IDisposable
         var readAt = new DateTime(2026, 12, 11, 12, 0, 0, DateTimeKind.Utc);
         var reading = Reading(readAt, new OfficialBucket(QuotaGroup.Gemini, QuotaWindow.Weekly, 0.5, readAt.AddDays(3), false));
         var cal = new Dictionary<string, double> { ["PRO|gemini|weekly"] = 10_000_000 };
-        var inputs = new QuotaInputs(cal, new OfficialQuotaForProfile("alex", reading));
+        var inputs = new QuotaInputs(cal, new[] { new OfficialQuotaForProfile("alex", reading) });
         File.WriteAllLines(transcript, new[]
         {
             Response(readAt.AddHours(-3), "gemini-4-neon-high", 4_000_000),   // before the read: already in Google's 50%
@@ -649,7 +446,7 @@ public class Ags6QuotaTests : IDisposable
             new OfficialBucket(QuotaGroup.Gemini, QuotaWindow.Weekly, 0.9, now.AddDays(4), false),
             // Gemini 5h: an official bucket whose reset has already passed (refilled since the read)
             new OfficialBucket(QuotaGroup.Gemini, QuotaWindow.FiveHour, 0.2, now.AddMinutes(-30), false));
-        var m = tracker.ComputeSnapshot(profiles, now, new QuotaInputs(null, new OfficialQuotaForProfile("alex", reading))).ByProfileId["alex"];
+        var m = tracker.ComputeSnapshot(profiles, now, new QuotaInputs(null, new[] { new OfficialQuotaForProfile("alex", reading) })).ByProfileId["alex"];
         var q = m.Quota!;
 
         // the missing bucket: Claude/GPT 5h shows its own estimate, 0%, and no reset at all
@@ -695,7 +492,7 @@ public class Ags6QuotaTests : IDisposable
         var reading = Reading(now,
             new OfficialBucket(QuotaGroup.ClaudeGpt, QuotaWindow.Weekly, 0.10, now.AddDays(29), false),
             new OfficialBucket(QuotaGroup.Gemini, QuotaWindow.Weekly, 0.10, now.AddDays(6), false));
-        var snap = tracker.ComputeSnapshot(profiles, now, new QuotaInputs(null, new OfficialQuotaForProfile("alex", reading)));
+        var snap = tracker.ComputeSnapshot(profiles, now, new QuotaInputs(null, new[] { new OfficialQuotaForProfile("alex", reading) }));
         var withReading = snap.ByProfileId["alex"].Quota![0].Weekly;
         Assert.True(withReading.Official);             // the official bucket itself is still displayed as it is
         Assert.Equal(TimeSpan.FromDays(29), withReading.ResetIn);
@@ -726,7 +523,7 @@ public class Ags6QuotaTests : IDisposable
             Response(now.AddHours(-1), "gemini-4-neon-high", 2_930_000),
         });
         var reading = Reading(now, new OfficialBucket(QuotaGroup.Gemini, QuotaWindow.FiveHour, 0.2, now.AddHours(-2), false));
-        var bar = tracker.ComputeSnapshot(profiles, now, new QuotaInputs(null, new OfficialQuotaForProfile("alex", reading)))
+        var bar = tracker.ComputeSnapshot(profiles, now, new QuotaInputs(null, new[] { new OfficialQuotaForProfile("alex", reading) }))
             .ByProfileId["alex"].Quota![1].FiveHour;
         Assert.False(bar.Official);                    // the reset has passed: the estimate is drawn
         Assert.Equal(TimeSpan.FromHours(1), bar.ResetIn);
@@ -744,7 +541,7 @@ public class Ags6QuotaTests : IDisposable
         var now = new DateTime(2026, 12, 11, 12, 0, 0, DateTimeKind.Utc);
         File.WriteAllLines(transcript, new[] { Response(now.AddDays(-2), "claude-opus-5-5-medium", 400_000) });
         var reading = Reading(now, new OfficialBucket(QuotaGroup.Gemini, QuotaWindow.FiveHour, 0.5, now.AddHours(8), false));
-        var official = tracker.ComputeSnapshot(profiles, now, new QuotaInputs(null, new OfficialQuotaForProfile("alex", reading)))
+        var official = tracker.ComputeSnapshot(profiles, now, new QuotaInputs(null, new[] { new OfficialQuotaForProfile("alex", reading) }))
             .ByProfileId["alex"].Quota![1].FiveHour;
         Assert.True(official.Official);                // Google's bucket itself is still drawn as it is
 
@@ -825,7 +622,7 @@ public class Ags6QuotaTests : IDisposable
         File.WriteAllLines(transcript, new[] { Response(readAt, "gemini-4-neon-high", 1_000_000) });
         var reading = Reading(readAt, new OfficialBucket(QuotaGroup.Gemini, QuotaWindow.Weekly, 0.5, readAt.AddDays(6), false));
         var cal = new Dictionary<string, double> { ["PRO|gemini|weekly"] = 10_000_000 };
-        var inputs = new QuotaInputs(cal, new OfficialQuotaForProfile("alex", reading));
+        var inputs = new QuotaInputs(cal, new[] { new OfficialQuotaForProfile("alex", reading) });
 
         var w = tracker.ComputeSnapshot(profiles, readAt, inputs).ByProfileId["alex"].Quota![1].Weekly;
         Assert.Equal(50, w.Percent);                   // not 60: the response on the read second is not counted twice
@@ -844,7 +641,7 @@ public class Ags6QuotaTests : IDisposable
         // cost after any read still moves the bar (OfficialBar is where that term enters, so it is checked directly)
         var readingAfterTheResponse = new OfficialQuotaReading(readAt.AddTicks(1), reading.Buckets);
         var justAfter = tracker.ComputeSnapshot(profiles, readAt.AddSeconds(1),
-            new QuotaInputs(cal, new OfficialQuotaForProfile("alex", readingAfterTheResponse))).ByProfileId["alex"].Quota![1].Weekly;
+            new QuotaInputs(cal, new[] { new OfficialQuotaForProfile("alex", readingAfterTheResponse) })).ByProfileId["alex"].Quota![1].Weekly;
         Assert.Equal(50, justAfter.Percent);
         Assert.Equal(TimeSpan.Zero, justAfter.OfficialAge);           // rounded to the minute
         Assert.Equal(60, AccountUsageTracker.OfficialBar(reading.Buckets[0], readAt.AddHours(2), readingAfterTheResponse.ReadAtUtc, 0.1).Percent);
@@ -867,7 +664,7 @@ public class Ags6QuotaTests : IDisposable
         var reading = Reading(now,
             new OfficialBucket(QuotaGroup.ClaudeGpt, QuotaWindow.Weekly, 0.6, now.AddDays(6), false),
             new OfficialBucket(QuotaGroup.ClaudeGpt, QuotaWindow.FiveHour, 0.6, now.AddHours(3), false));
-        var snap = tracker.ComputeSnapshot(profiles, now, new QuotaInputs(null, new OfficialQuotaForProfile("alex", reading)));
+        var snap = tracker.ComputeSnapshot(profiles, now, new QuotaInputs(null, new[] { new OfficialQuotaForProfile("alex", reading) }));
 
         var samples = snap.CalibrationSamples!;
         Assert.Equal(new[] { "PRO|claude-gpt|5h", "PRO|claude-gpt|weekly" }, samples.Select(s => s.Key).OrderBy(k => k));

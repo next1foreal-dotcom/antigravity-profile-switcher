@@ -267,6 +267,59 @@
     return { before, posted, afterClick, hostOn, hostOff, zhLabel: b.getAttribute("aria-label") };
   };
 
+  // AGS-7: each account's own agy sign-in. The menu offers "Connect official quota" (not connected, mismatch, error),
+  // shows "Official quota connected" as a state line (connected), and nothing for the primary profile; the connect
+  // click asks the host with the row's (possibly aliased) id; a mismatch is marked on the row instead of "Estimate".
+  S.officialLink = async () => {
+    const accs = [
+      ACC("c1", "Casey", { officialLink: "connected", quota: [Q("claudeGpt", { pct5h: 20, official5h: true, officialAge5hMinutes: 12, pct7d: 30, official7d: true, officialAge7dMinutes: 12 }), Q("gemini")] }),
+      ACC("n1", "Robin", { officialLink: "none" }),
+      ACC("m1", "Sam", { officialLink: "mismatch" }),
+      ACC("e1", "Kai", { officialLink: "error" }),
+      ACC("default", "Primary", { isDefaultProfile: true, officialLink: "unavailable" }),
+    ];
+    __deliver(STATE(accs, false)); await tick(20);
+    const menus = {};
+    for (const a of accs) {
+      await openMenuFor(a.id);
+      menus[a.id] = [...document.querySelectorAll('#rowMenu [role="menuitem"]')].map(b => b.dataset.act + (b.getAttribute("aria-disabled") === "true" ? "(disabled)" : ""));
+      closeMenu(false);
+    }
+    await openMenuFor("n1");
+    const conn = menuItem("connectOfficial");
+    const connectText = conn.textContent, connectTip = conn.getAttribute("title");
+    __posted.length = 0; conn.click(); await tick(10);
+    const postedConnect = __posted.map(p => ({ action: p.action, id: p.id }));
+    const menuOpenAfterConnect = $("#rowMenu").classList.contains("open");
+    await openMenuFor("c1");
+    const done = menuItem("connected");
+    const connectedText = done.textContent;
+    __posted.length = 0; done.click(); await tick(10);
+    const postedConnected = __posted.length;
+    closeMenu(false);
+    const rowOf = id => [...document.querySelectorAll("#list .row")].find(r => r.querySelector('[data-act="menu"]').dataset.id === id);
+    const mark = id => { const s = rowOf(id).querySelector(".src"); return { text: s.textContent, cls: s.className, title: s.getAttribute("title") }; };
+    const en = { c1: mark("c1"), n1: mark("n1"), m1: mark("m1"), e1: mark("e1") };
+    const tip = [...rowOf("c1").querySelectorAll(".u-line")][0].getAttribute("title");
+    toggleLang(); await tick(20);
+    const zh = { m1: mark("m1"), c1: mark("c1") };
+    await openMenuFor("n1"); const zhConnect = menuItem("connectOfficial").textContent, zhConnectTip = menuItem("connectOfficial").getAttribute("title"); closeMenu(false);
+    await openMenuFor("c1"); const zhConnected = menuItem("connected").textContent; closeMenu(false);
+    toggleLang(); await tick(10);
+    // privacy mode: the page only knows aliases, and posts the alias back (the host resolves it)
+    const masked = [ACC("p-aaaaaaaaaaaa", "R••••", { officialLink: "none" }), ACC("p-bbbbbbbbbbbb", "S••••", { officialLink: "mismatch" })];
+    __deliver(STATE(masked, true)); await tick(20);
+    // the mismatch mark is a fixed sentence, not an identity: it stays visible (and unblurred) in privacy mode
+    const pm = rowOf("p-bbbbbbbbbbbb").querySelector(".src");
+    const blurred = el => { for (let e = el; e; e = e.parentElement) { const f = getComputedStyle(e).filter; if (f && f !== "none") return true; } return false; };
+    const privMismatch = { text: pm.textContent, cls: pm.className, shown: getComputedStyle(pm).display !== "none" && getComputedStyle(pm).visibility !== "hidden" && pm.getBoundingClientRect().width > 0,
+                           blurred: blurred(pm), pending: document.documentElement.classList.contains("priv-pending") };
+    await openMenuFor("p-aaaaaaaaaaaa");
+    __posted.length = 0; menuItem("connectOfficial").click(); await tick(10);
+    const postedPrivacy = __posted.map(p => ({ action: p.action, id: p.id }));
+    return { menus, connectText, connectTip, postedConnect, menuOpenAfterConnect, connectedText, postedConnected, en, zh, tip, zhConnect, zhConnectTip, zhConnected, postedPrivacy, privMismatch };
+  };
+
   window.__runScenario = name => {
     setTimeout(async () => {
       let result;

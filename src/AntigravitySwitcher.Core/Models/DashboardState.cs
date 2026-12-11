@@ -27,7 +27,10 @@ public sealed record AccountState(
     long Tokens7d = 0,
     string UsageStatus = "idle",
     uint AvatarSeed = 0,
-    IReadOnlyList<GroupQuotaState>? Quota = null);
+    IReadOnlyList<GroupQuotaState>? Quota = null,
+    // AGS-7: this account's own agy sign-in: "none" (not connected or not checked yet), "connected", "mismatch" (agy is
+    // signed in as a different account), "error" (the check failed), "unavailable" (no folder of its own: primary profile).
+    string OfficialLink = "none");
 
 /// <summary>
 /// One model group of one account row: Claude/GPT first, then Gemini. Percentages arrive rounded and graded

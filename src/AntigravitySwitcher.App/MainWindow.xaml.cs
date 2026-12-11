@@ -19,8 +19,11 @@ public partial class MainWindow : Window
     private readonly SwitcherEngine _engine;
     private readonly WindowsProcessController _processController;
     private readonly DispatcherTimer _pollTimer;
-    // Official quota for the account agy is signed into: one background read at a time, at most every 5 minutes.
+    // Official quota per account (AGS-7): agy runs inside each account's own folder. The active account is read every
+    // 5 minutes; the others only when the window is opened or shown, or on refresh. One agy process at a time.
     private readonly OfficialQuotaReader _officialQuota;
+    // What the next refresh pass tells the reader: a plain poll, the window just shown, or the refresh button.
+    private bool _wasVisible;
 
     private TrayIconService? _trayService;
     private string _logoDataUri = string.Empty;
@@ -77,6 +80,7 @@ public partial class MainWindow : Window
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
         StateChanged += OnWindowStateChanged;
+        IsVisibleChanged += (_, _) => OnVisibilityChanged();
         WebView.SizeChanged += (_, _) => ApplyUiScale();
         ApplyResizeInset();
 
@@ -114,6 +118,30 @@ public partial class MainWindow : Window
     {
         ApplyResizeInset();
         PostWindowState();
+        OnVisibilityChanged();
+    }
+
+    /// <summary>Shown and not minimized: only then may agy run for accounts other than the active one.</summary>
+    private bool WindowVisible => IsVisible && WindowState != WindowState.Minimized;
+
+    // Hidden to the tray or minimized: the reader stops reading other accounts at once. Shown again: one read of the
+    // other accounts is due (each still at most once per 30 minutes).
+    private void OnVisibilityChanged()
+    {
+        var visible = WindowVisible;
+        _officialQuota.SetWindowVisible(visible);
+        if (visible && !_wasVisible && _isWebViewReady)
+        {
+            _officialQuota.Request(QuotaTrigger.WindowShown);   // registered now, served by the next pass
+            _ = RefreshDashboardSafeAsync();
+        }
+        _wasVisible = visible;
+    }
+
+    private async Task RefreshDashboardSafeAsync()
+    {
+        try { await RefreshDashboardAsync(); }
+        catch (Exception ex) { App.LogError(ex); }
     }
 
     // Large windows zoom the page as a whole (see UiScale) rather than spreading a small layout across the
@@ -260,6 +288,9 @@ public partial class MainWindow : Window
                     _isWebViewReady = true;
                     PostWindowState();
                     ApplyUiScale();
+                    // the window was just opened: the other accounts' official quota is due once (throttled inside)
+                    _wasVisible = WindowVisible;
+                    _officialQuota.Request(QuotaTrigger.WindowShown);
                     await RefreshDashboardAsync();
                     _pollTimer.Start();
                     break;
@@ -341,8 +372,9 @@ public partial class MainWindow : Window
                 case "refresh":
                     _engine.ReloadProfilesFromDisk();
                     _status = StatusMessage.Refreshed();
-                    // a manual refresh may read the official quota once more (still one read at a time)
-                    _ = _officialQuota.TryStart(_engine.Config.Profiles.ToList(), manual: true);
+                    // a manual refresh may read the official quota once more (still one agy process at a time). It is
+                    // registered with the reader now, so a pass already in flight (which the coalescer joins) cannot lose it.
+                    _officialQuota.Request(QuotaTrigger.ManualRefresh);
                     await RefreshDashboardAsync();
                     break;
 
@@ -350,8 +382,35 @@ public partial class MainWindow : Window
                     if (root.TryGetProperty("official", out var oq) && (oq.ValueKind == JsonValueKind.True || oq.ValueKind == JsonValueKind.False))
                     {
                         _engine.SetReadQuotaWithAgy(oq.GetBoolean());
-                        // off: no agy process is started from now on (the reader checks this before every launch)
+                        // off: no hidden agy process is started from now on (the reader checks this before every launch);
+                        // only the user-clicked connect below still opens agy
                         _officialQuota.Enabled = _engine.Config.ReadQuotaWithAgy;
+                        await RefreshDashboardAsync();
+                    }
+                    break;
+
+                case "connectOfficialQuota":
+                    // The user's click on "Connect official quota" in the account's menu: the only way the visible
+                    // agy sign-in console is ever opened (it runs in that account's folder; the user pastes the code).
+                    if (ReadProfileId(root, "id") is string connectId
+                        && _engine.Config.Profiles.FirstOrDefault(p => string.Equals(p.Id, connectId, StringComparison.OrdinalIgnoreCase)) is { } connectProfile)
+                    {
+                        // the real outcome: "opened" only once the console started; while it waits for a running
+                        // hidden read, a neutral "opening…" is shown first
+                        var pending = Task.Run(() => _officialQuota.ConnectAsync(connectProfile));
+                        if (await Task.WhenAny(pending, Task.Delay(300)) != pending)
+                        {
+                            _status = StatusMessage.ConnectOpening(connectProfile.DisplayName);
+                            await RefreshDashboardAsync();
+                        }
+                        var outcome = await pending;
+                        _status = outcome switch
+                        {
+                            ConnectStart.Started => StatusMessage.ConnectOpened(connectProfile.DisplayName),
+                            ConnectStart.AlreadyOpen => StatusMessage.ConnectAlreadyOpen(),
+                            ConnectStart.Failed => StatusMessage.ConnectFailed(),
+                            _ => StatusMessage.ConnectUnavailable(),
+                        };
                         await RefreshDashboardAsync();
                     }
                     break;
@@ -520,22 +579,29 @@ public partial class MainWindow : Window
         var busyId = _busyProfileId;
         var status = _status;
         var prefs = CurrentPreferences();
-        // The poll never waits for agy: it may start one background read (throttled inside) and uses the last good one.
-        _officialQuota.Enabled = _engine.Config.ReadQuotaWithAgy;
-        _ = _officialQuota.TryStart(profiles);
-        var quotaInputs = new QuotaInputs(
-            new Dictionary<string, double>(_engine.Config.QuotaCalibration ?? new Dictionary<string, double>()),
-            _officialQuota.Current());
-        var readQuotaWithAgy = _engine.Config.ReadQuotaWithAgy;
-        var result = await Task.Run(() =>
+        var calibration = new Dictionary<string, double>(_engine.Config.QuotaCalibration ?? new Dictionary<string, double>());
+        var runningMap = await Task.Run(() =>
         {
-            var runningMap = _engine.GetRunningPidsByProfileId();
-            var activeIds = runningMap.Where(kv => kv.Value.Count > 0).Select(kv => kv.Key).ToList();
+            var map = _engine.GetRunningPidsByProfileId();
+            var activeIds = map.Where(kv => kv.Value.Count > 0).Select(kv => kv.Key).ToList();
             if (activeIds.Count > 0)
             {
                 _engine.UsageTracker.RecordActiveHeartbeat(activeIds);
             }
+            return map;
+        });
 
+        // Back on the UI thread, with the live switch and the live window state (either may have changed while the
+        // running map was read): the poll never waits for agy; it may start one background read (throttled inside)
+        // and draws the last good readings. The active account comes from the running map, so it is known here.
+        var readQuotaWithAgy = _engine.Config.ReadQuotaWithAgy;
+        _officialQuota.Enabled = readQuotaWithAgy;
+        var activeId = OfficialQuotaReader.ActiveProfileId(runningMap, _engine.Config.LastActiveProfileId);
+        _ = _officialQuota.Tick(profiles, activeId, WindowVisible);   // shown/refresh requests are already registered
+        var quotaInputs = new QuotaInputs(calibration, _officialQuota.Current(activeId));
+
+        var result = await Task.Run(() =>
+        {
             var usageSnap = _engine.UsageTracker.ComputeSnapshot(profiles, quota: quotaInputs);
             var state = DashboardStateBuilder.Build(new DashboardInputs(
                 Profiles: profiles,
@@ -550,15 +616,16 @@ public partial class MainWindow : Window
                 HideDefaultProfile: _engine.Config.HideDefaultProfile,
                 Status: status,
                 Preferences: prefs,
-                ReadQuotaWithAgy: readQuotaWithAgy));
-            return (runningMap, state, samples: usageSnap.CalibrationSamples);
+                ReadQuotaWithAgy: readQuotaWithAgy,
+                GetOfficialLink: _officialQuota.StateOf));
+            return (state, samples: usageSnap.CalibrationSamples);
         });
 
         // limits measured from a new official reading become the tier's calibrated limits (saved in the config)
         _engine.ApplyQuotaCalibration(result.samples);
 
         _trayService?.SetPrivacy(prefs.PrivacyMode);
-        _trayService?.UpdateMenu(profiles, result.runningMap);
+        _trayService?.UpdateMenu(profiles, runningMap);
 
         var envelope = JsonSerializer.Serialize(new { type = "state", payload = result.state }, CamelCaseJson);
         WebView.CoreWebView2.PostWebMessageAsJson(envelope);

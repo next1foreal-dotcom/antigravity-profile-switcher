@@ -39,8 +39,11 @@ public sealed record GroupQuota(QuotaGroup Group, QuotaBar FiveHour, QuotaBar We
 /// <summary>One limit measured from an official reading, keyed like <see cref="QuotaCalibration.Key"/>.</summary>
 public sealed record CalibrationSample(string Key, double Limit);
 
-/// <summary>What the quota estimate needs besides the logs: stored calibration and the fresh official reading, if any.</summary>
-public sealed record QuotaInputs(IReadOnlyDictionary<string, double>? Calibration, OfficialQuotaForProfile? Official);
+/// <summary>
+/// What the quota estimate needs besides the logs: stored calibration and the official readings to draw, at most one
+/// per account (AGS-7: each account has its own; which ones are still fresh is the reader's job).
+/// </summary>
+public sealed record QuotaInputs(IReadOnlyDictionary<string, double>? Calibration, IReadOnlyList<OfficialQuotaForProfile>? Official);
 
 public sealed record UsageSnapshot(
     IReadOnlyDictionary<string, AccountUsageMetrics> ByProfileId,
@@ -326,14 +329,14 @@ public sealed class AccountUsageTracker
 
         var metricsMap = new Dictionary<string, AccountUsageMetrics>(StringComparer.OrdinalIgnoreCase);
         var samples = new List<CalibrationSample>();
-        var official = quota?.Official;
+        var official = quota?.Official ?? Array.Empty<OfficialQuotaForProfile>();
         bool ledgerChanged = false;
         foreach (var p in profiles)
         {
             var acc = accumulators[p.Id];
             var tier = ResolveTierBadge(p);
-            // official numbers only for the profile the reading belongs to, and only while it is fresh (caller's job)
-            var reading = official != null && string.Equals(official.ProfileId, p.Id, StringComparison.OrdinalIgnoreCase) ? official.Reading : null;
+            // official numbers only for the profile each reading belongs to, and only while it is fresh (caller's job)
+            var reading = official.FirstOrDefault(o => string.Equals(o.ProfileId, p.Id, StringComparison.OrdinalIgnoreCase))?.Reading;
 
             foreach (var g in QuotaGroups.DisplayOrder)
                 acc.Costs[g].Sort((a, b) => a.TimeUtc.CompareTo(b.TimeUtc));
@@ -343,7 +346,7 @@ public sealed class AccountUsageTracker
             // calibration sample per reading.
             if (reading != null)
             {
-                bool sampleThisReading = !_calibratedReadings.Contains(reading.ReadAtUtc);
+                bool sampleThisReading = !_calibratedReadings.Contains((p.Id.ToUpperInvariant(), reading.ReadAtUtc));
                 foreach (var b in reading.Buckets)
                 {
                     var duration = QuotaGroups.Duration(b.Window);
@@ -425,8 +428,9 @@ public sealed class AccountUsageTracker
                 Tokens7d: acc.Tokens7d,
                 Quota: groups);
         }
-        if (official != null)
-            _calibratedReadings.Add(official.Reading.ReadAtUtc);
+        foreach (var o in official)
+            if (profiles.Any(p => string.Equals(p.Id, o.ProfileId, StringComparison.OrdinalIgnoreCase)))
+                _calibratedReadings.Add((o.ProfileId.ToUpperInvariant(), o.Reading.ReadAtUtc));
         if (ledgerChanged && (now - _lastDiskSaveUtc).TotalSeconds >= 15)
             SaveLedger(now);
 
@@ -441,8 +445,11 @@ public sealed class AccountUsageTracker
             CalibrationSamples: samples);
     }
 
-    /// <summary>Readings already turned into calibration samples (each reading counts once).</summary>
-    private readonly HashSet<DateTime> _calibratedReadings = new();
+    /// <summary>
+    /// Readings already turned into calibration samples, by account and read time (each reading counts once; two accounts
+    /// read at the same instant are two readings).
+    /// </summary>
+    private readonly HashSet<(string ProfileId, DateTime ReadAtUtc)> _calibratedReadings = new();
 
     private bool SetWindowStart(string key, DateTime startUtc)
     {
