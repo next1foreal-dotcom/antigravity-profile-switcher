@@ -326,7 +326,8 @@
     __deliver(STATE(PLAIN, false)); await tick(20);
     const b = $("#btnRefresh");
     const read = () => ({ spinning: b.classList.contains("spinning"), busy: b.getAttribute("aria-busy"),
-      anim: getComputedStyle(b.querySelector("svg")).animationName });
+      anim: getComputedStyle(b.querySelector("svg")).animationName, glyphOpacity: getComputedStyle(b.querySelector("svg")).opacity,
+      reduced: matchMedia("(prefers-reduced-motion: reduce)").matches });
     const refreshes = () => __posted.filter(p => p.action === "refresh").length;
     const before = read();
     __posted.length = 0;

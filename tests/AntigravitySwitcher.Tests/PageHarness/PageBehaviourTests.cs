@@ -41,8 +41,11 @@ public class PageBehaviourTests
             ?? throw new InvalidOperationException("No Chrome/Edge found for the page-behaviour tests; set AGS_TEST_BROWSER to a Chromium executable.");
     }
 
-    /// <summary>Loads ui.html with <paramref name="boot"/> as window.__AGS_BOOT, runs one scenario, returns its JSON.</summary>
-    private static JsonElement Run(string scenario, object? boot = null)
+    /// <summary>
+    /// Loads ui.html with <paramref name="boot"/> as window.__AGS_BOOT, runs one scenario, returns its JSON.
+    /// <paramref name="browserArgs"/> are extra Chromium switches, e.g. to pin prefers-reduced-motion (AGS-8 CI fix).
+    /// </summary>
+    private static JsonElement Run(string scenario, object? boot = null, params string[] browserArgs)
     {
         var work = Path.Combine(Path.GetTempPath(), "ags-page-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(work);
@@ -77,8 +80,7 @@ public class PageBehaviourTests
                 "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-extensions",
                 "--disable-background-networking", "--disable-component-update", "--disable-sync", "--window-size=1100,800",
                 "--user-data-dir=" + Path.Combine(work, "profile"), "--virtual-time-budget=20000", "--dump-dom",
-                new Uri(page).AbsoluteUri,
-            })
+            }.Concat(browserArgs).Append(new Uri(page).AbsoluteUri))
                 psi.ArgumentList.Add(a);
 
             using var proc = Process.Start(psi)!;
@@ -382,10 +384,16 @@ public class PageBehaviourTests
 
     // ---------- AGS-8: visible feedback for the refresh button ----------
 
+    // The motion preference is pinned per test: headless Chrome takes it from the OS, and a CI runner with animations
+    // off reports "reduce", which turned the first version of this check red there (AGS-8 CI, 2a611e4).
+    private const string NoReducedMotion = "--force-prefers-no-reduced-motion";
+    private const string ReducedMotion = "--force-prefers-reduced-motion";
+
     [Fact]
     public void RefreshButton_SpinsFromTheClickUntilTheHostSaysDone_IgnoresClicksMeanwhile_AndStopsAt35s()
     {
-        var r = Run("refreshButton");
+        var r = Run("refreshButton", null, NoReducedMotion);
+        Assert.Equal("False", S(r, "afterClick.reduced"));                // the pin took effect
         Assert.Equal("False", S(r, "before.spinning"));
         Assert.Equal("false", S(r, "before.busy"));
         Assert.Equal("none", S(r, "before.anim"));
@@ -407,6 +415,23 @@ public class PageBehaviourTests
         Assert.Equal("True", S(r, "afterThirdClick.spinning"));          // and clicks work again after the cap
         Assert.Equal(3, r.GetProperty("postedThird").GetInt32());
         Assert.Equal("False", S(r, "end.spinning"));
+    }
+
+    [Fact]
+    public void RefreshButton_WithReducedMotion_ShowsAStaticBusyState_AndBehavesTheSame()
+    {
+        var r = Run("refreshButton", null, ReducedMotion);
+        Assert.Equal("True", S(r, "afterClick.reduced"));                 // the pin took effect
+        Assert.Equal("True", S(r, "afterClick.spinning"));
+        Assert.Equal("true", S(r, "afterClick.busy"));
+        Assert.Equal("none", S(r, "afterClick.anim"));                     // no rotation...
+        Assert.Equal("0.45", S(r, "afterClick.glyphOpacity"));             // ...a dimmed glyph instead
+        Assert.Equal("1", S(r, "afterDone.glyphOpacity"));
+        Assert.Equal(1, r.GetProperty("postedWhileBusy").GetInt32());
+        Assert.Equal("True", S(r, "afterPoll.spinning"));
+        Assert.Equal("False", S(r, "afterDone.spinning"));
+        Assert.Equal("False", S(r, "afterCap.spinning"));
+        Assert.Equal(3, r.GetProperty("postedThird").GetInt32());
     }
 
     [Fact]
