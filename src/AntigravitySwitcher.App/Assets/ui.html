@@ -203,6 +203,10 @@ button:disabled{opacity:.4;cursor:default;transform:none!important;filter:none!i
 .tb-gap{width:10px}
 /* privacy toggle: pressed reads like the selected half of the language switch (ink + fill), no new colour */
 .ib[aria-pressed="true"]{color:var(--ink);background:var(--fill)}
+/* refresh while it runs (AGS-8): the pressed look plus the glyph turning; reduced motion keeps the pressed look and dims the glyph */
+.ib.spinning{color:var(--ink);background:var(--fill);cursor:progress}
+.ib.spinning svg{animation:spin .9s linear infinite}
+@media (prefers-reduced-motion:reduce){.ib.spinning svg{animation:none;opacity:.45}}
 /* between turning privacy on and the host's masked state arriving, identity text is blurred, never shown */
 html.priv-pending :is(.masthead,.hero-meta,.r-name,.r-meta,.av,.status,#rowMenu,#delTitle,#sheetAddEdit .f-input){filter:blur(6px)}
 
@@ -350,7 +354,7 @@ html.priv-pending :is(.masthead,.hero-meta,.r-name,.r-meta,.av,.status,#rowMenu,
       <button id="btnPrivacy" class="ib" aria-pressed="false" data-i18n-title="privacy"></button>
       <button id="btnAgy" class="ib" aria-pressed="true" data-i18n-title="agyToggle"></button>
       <span class="tb-gap"></span>
-      <button class="ib" data-icon="refresh" data-i18n-title="refresh" onclick="sendCmd('refresh')"></button>
+      <button id="btnRefresh" class="ib" data-icon="refresh" data-i18n-title="refresh" aria-busy="false"></button>
       <button class="ib" data-icon="tray" data-i18n-title="trayTip" onclick="sendCmd('hideToTray')"></button>
       <button class="wb" data-icon="min" data-i18n-title="minimize" onclick="sendCmd('minimize')"></button>
       <button id="btnMax" class="wb" data-icon="max" data-i18n-title="maximize" onclick="sendCmd('toggleMaximize')"></button>
@@ -507,7 +511,11 @@ const I18N = {
     st_connectAlreadyOpen: "An agy sign-in is already open. Finish or close it first.",
     st_connectUnavailable: "Could not open agy: the official agy CLI (1.5.22 or newer) was not found.",
     st_connectOpening: "Opening agy sign-in for {n}…",
-    st_connectFailed: "agy was found, but its sign-in window could not be opened."
+    st_connectFailed: "agy was found, but its sign-in window could not be opened.",
+    st_refreshedOfficial: "Refreshed; official quota updated",
+    st_refreshedFloor: "Refreshed; official quota was checked {m} min ago",
+    st_refreshedFloorJustNow: "Refreshed; official quota was just checked",
+    st_refreshedReadFailed: "Refreshed; official quota could not be read this time"
   }/*end:en*/,
   zh: /*i18n:zh*/{
     accounts: "账号", add: "添加账号", addFirst: "添加第一个账号",
@@ -567,7 +575,11 @@ const I18N = {
     st_connectAlreadyOpen: "已有一个 agy 登录窗口，请先完成或关闭它。",
     st_connectUnavailable: "无法打开 agy：未找到官方 agy 命令行（需 1.5.22 或更新）。",
     st_connectOpening: "正在为 {n} 打开 agy 登录…",
-    st_connectFailed: "已找到 agy，但无法打开它的登录窗口。"
+    st_connectFailed: "已找到 agy，但无法打开它的登录窗口。",
+    st_refreshedOfficial: "已刷新，官方额度已更新",
+    st_refreshedFloor: "已刷新；官方额度 {m} 分钟前刚查过",
+    st_refreshedFloorJustNow: "已刷新；官方额度刚刚查过",
+    st_refreshedReadFailed: "已刷新；官方额度这次没读到"
   }/*end:zh*/
 };
 
@@ -667,6 +679,22 @@ function applyAgyButton() {
 function toggleAgy() {
   agyOn = !agyOn; applyAgyButton();
   sendCmd("setQuotaSource", { official: agyOn });
+}
+/* refresh (AGS-8): busy from the click until the host's "refreshDone", and never longer than 35 s; a click while busy
+   starts nothing. Only the host's message or the cap ends it, never a state poll. */
+const REFRESH_CAP_MS = 35000;
+let refreshTimer = 0;
+function setRefreshing(on) {
+  const b = document.getElementById("btnRefresh");
+  b.classList.toggle("spinning", on);
+  b.setAttribute("aria-busy", String(on));
+  clearTimeout(refreshTimer);
+  refreshTimer = on ? setTimeout(() => setRefreshing(false), REFRESH_CAP_MS) : 0;
+}
+function refreshClick() {
+  if (document.getElementById("btnRefresh").classList.contains("spinning")) return;
+  setRefreshing(true);
+  sendCmd("refresh");
 }
 function cycleTheme() { prefs.theme = { system: "light", light: "dark", dark: "system" }[prefs.theme] || "system"; applyPrefs(); persistPrefs(); }
 function toggleLang() { prefs.language = lang() === "zh" ? "en" : "zh"; applyPrefs(); persistPrefs(); }
@@ -1206,6 +1234,7 @@ document.getElementById("btnLang").addEventListener("click", toggleLang);
 document.getElementById("btnTheme").addEventListener("click", cycleTheme);
 document.getElementById("btnPrivacy").addEventListener("click", togglePrivacy);
 document.getElementById("btnAgy").addEventListener("click", toggleAgy);
+document.getElementById("btnRefresh").addEventListener("click", refreshClick);
 document.getElementById("btnReveal").addEventListener("click", () => setObscured(!document.getElementById("inpName").classList.contains("obscured")));
 
 /* ===== boot ===== */
@@ -1221,6 +1250,7 @@ if (window.chrome && window.chrome.webview) {
       render(msg.payload);
     } else if (msg && msg.type === "windowState") setMaximized(!!msg.maximized);
     else if (msg && msg.type === "accountDetail") fillRevealed(msg);
+    else if (msg && msg.type === "refreshDone") setRefreshing(false);
   });
   sendCmd("uiReady", { resolvedTheme: resolvedTheme() });
 }

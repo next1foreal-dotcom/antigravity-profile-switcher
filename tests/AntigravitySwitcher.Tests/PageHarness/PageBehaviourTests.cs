@@ -379,4 +379,58 @@ public class PageBehaviourTests
         Assert.Equal("False", S(pm, "blurred"));
         Assert.Equal("False", S(pm, "pending"));
     }
+
+    // ---------- AGS-8: visible feedback for the refresh button ----------
+
+    [Fact]
+    public void RefreshButton_SpinsFromTheClickUntilTheHostSaysDone_IgnoresClicksMeanwhile_AndStopsAt35s()
+    {
+        var r = Run("refreshButton");
+        Assert.Equal("False", S(r, "before.spinning"));
+        Assert.Equal("false", S(r, "before.busy"));
+        Assert.Equal("none", S(r, "before.anim"));
+        // the click: spinning at once, the glyph turning, one refresh asked of the host
+        Assert.Equal("True", S(r, "afterClick.spinning"));
+        Assert.Equal("true", S(r, "afterClick.busy"));
+        Assert.Equal("spin", S(r, "afterClick.anim"));
+        Assert.Equal(1, r.GetProperty("postedAfterClick").GetInt32());
+        Assert.Equal(1, r.GetProperty("postedWhileBusy").GetInt32());     // two more clicks: nothing posted
+        Assert.Equal("True", S(r, "afterPoll.spinning"));                 // a state poll does not end it
+        Assert.Equal("False", S(r, "afterDone.spinning"));                // the host's "refreshDone" does
+        Assert.Equal("false", S(r, "afterDone.busy"));
+        Assert.Equal("none", S(r, "afterDone.anim"));
+        // the next click spins again, and the 35 s cap ends it even without the host
+        Assert.Equal("True", S(r, "afterSecondClick.spinning"));
+        Assert.Equal(2, r.GetProperty("postedSecond").GetInt32());
+        Assert.Contains(35000, r.GetProperty("capMs").EnumerateArray().Select(x => x.GetInt32()));
+        Assert.Equal("False", S(r, "afterCap.spinning"));
+        Assert.Equal("True", S(r, "afterThirdClick.spinning"));          // and clicks work again after the cap
+        Assert.Equal(3, r.GetProperty("postedThird").GetInt32());
+        Assert.Equal("False", S(r, "end.spinning"));
+    }
+
+    [Fact]
+    public void OfficialReadTime_InTheTooltip_FollowsEachNewState()
+    {
+        var r = Run("officialTime");
+        Assert.Contains("Official as of " + S(r, "old.expect") + ",", S(r, "old.tip"));
+        Assert.Contains("Official as of " + S(r, "fresh.expect") + ",", S(r, "fresh.tip"));
+        Assert.NotEqual(S(r, "old.tip"), S(r, "fresh.tip"));
+    }
+
+    [Fact]
+    public void RefreshFooter_SaysWhatHappened_InBothLanguages()
+    {
+        var r = Run("refreshFooter");
+        Assert.Equal("Refreshed; official quota updated", S(r, "en_read"));
+        Assert.Equal("Refreshed; official quota was checked 12 min ago", S(r, "en_floor"));
+        Assert.Equal("Refreshed; official quota was just checked", S(r, "en_just"));
+        Assert.Equal("Refreshed; official quota could not be read this time", S(r, "en_failed"));
+        Assert.Equal("Refreshed accounts and usage", S(r, "en_plain"));
+        Assert.Equal("已刷新，官方额度已更新", S(r, "zh_read"));
+        Assert.Equal("已刷新；官方额度 12 分钟前刚查过", S(r, "zh_floor"));
+        Assert.Equal("已刷新；官方额度刚刚查过", S(r, "zh_just"));
+        Assert.Equal("已刷新；官方额度这次没读到", S(r, "zh_failed"));
+        Assert.Equal("已刷新账号与用量", S(r, "zh_plain"));
+    }
 }

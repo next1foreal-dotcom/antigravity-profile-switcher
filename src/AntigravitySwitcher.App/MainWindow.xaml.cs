@@ -34,9 +34,12 @@ public partial class MainWindow : Window
     // One refresh at a time; a request during a pass (privacy toggled mid-poll) is coalesced into one bounded
     // follow-up pass, and a pass whose settings changed while it ran asks for that follow-up itself.
     private readonly CoalescingRefresh _refresh = new();
+    // The title-bar refresh button (AGS-8): one click at a time, busy until the reads it caused finished, at most 35 s.
+    private readonly RefreshClick _refreshClick = new();
 
-    // Footer status as a translation key; null = the page's default line.
-    private StatusMessage? _status;
+    // Footer status as a translation key; null = the page's default line. Written only through SetStatus, which stamps
+    // each write with a sequence number, so a late refresh line never overwrites a newer one (AGS-8 R1).
+    private readonly FooterStatus _footer = new();
     private string? _busyProfileId;
     private bool _isDarkTheme = true;
 
@@ -169,6 +172,16 @@ public partial class MainWindow : Window
             return;
         var maximized = WindowState == WindowState.Maximized ? "true" : "false";
         WebView.CoreWebView2.PostWebMessageAsJson($"{{\"type\":\"windowState\",\"maximized\":{maximized}}}");
+    }
+
+    /// <summary>The only way the footer line is written: every write gets the next sequence number.</summary>
+    private void SetStatus(StatusMessage? message) => _footer.Set(message);
+
+    /// <summary>The refresh click is over (or was ignored): the page stops the busy button.</summary>
+    private void PostRefreshDone()
+    {
+        if (_isWebViewReady && WebView.CoreWebView2 != null)
+            WebView.CoreWebView2.PostWebMessageAsJson("{\"type\":\"refreshDone\"}");
     }
 
     private void ToggleMaximize() =>
@@ -370,12 +383,26 @@ public partial class MainWindow : Window
                     break;
 
                 case "refresh":
-                    _engine.ReloadProfilesFromDisk();
-                    _status = StatusMessage.Refreshed();
-                    // a manual refresh may read the official quota once more (still one agy process at a time). It is
-                    // registered with the reader now, so a pass already in flight (which the coalescer joins) cannot lose it.
-                    _officialQuota.Request(QuotaTrigger.ManualRefresh);
-                    await RefreshDashboardAsync();
+                    try
+                    {
+                        var footerAtClick = _footer.Read().Seq;
+                        // A click while one runs starts nothing. The page spins the button until "refreshDone".
+                        var outcome = await _refreshClick.RunAsync(async () =>
+                        {
+                            _engine.ReloadProfilesFromDisk();
+                            // a manual refresh may read the official quota once more (still one agy process at a time). It is
+                            // registered with the reader now, so a pass already in flight (which the coalescer joins) cannot lose it.
+                            var ticket = _officialQuota.Request(QuotaTrigger.ManualRefresh);
+                            await RefreshDashboardAsync();
+                            // what the reads this click caused came to: served by the tick of this or a later pass
+                            return await ticket.Outcome;
+                        });
+                        // the footer says what happened, unless another action wrote its own line meanwhile (that line
+                        // wins, and its own refresh already posts it: no pass of ours re-posts an older line)
+                        if (outcome is { } done && _footer.SetIfUnchangedSince(footerAtClick, StatusMessage.ForRefresh(done)))
+                            await RefreshDashboardAsync();
+                    }
+                    finally { PostRefreshDone(); }
                     break;
 
                 case "setQuotaSource":
@@ -400,17 +427,17 @@ public partial class MainWindow : Window
                         var pending = Task.Run(() => _officialQuota.ConnectAsync(connectProfile));
                         if (await Task.WhenAny(pending, Task.Delay(300)) != pending)
                         {
-                            _status = StatusMessage.ConnectOpening(connectProfile.DisplayName);
+                            SetStatus(StatusMessage.ConnectOpening(connectProfile.DisplayName));
                             await RefreshDashboardAsync();
                         }
                         var outcome = await pending;
-                        _status = outcome switch
+                        SetStatus(outcome switch
                         {
                             ConnectStart.Started => StatusMessage.ConnectOpened(connectProfile.DisplayName),
                             ConnectStart.AlreadyOpen => StatusMessage.ConnectAlreadyOpen(),
                             ConnectStart.Failed => StatusMessage.ConnectFailed(),
                             _ => StatusMessage.ConnectUnavailable(),
-                        };
+                        });
                         await RefreshDashboardAsync();
                     }
                     break;
@@ -424,10 +451,10 @@ public partial class MainWindow : Window
                     if (ReadProfileId(root, "id") is string stopId)
                     {
                         var pName = _engine.Config.Profiles.FirstOrDefault(p => p.Id == stopId)?.DisplayName ?? stopId;
-                        _status = StatusMessage.Closing(pName);
+                        SetStatus(StatusMessage.Closing(pName));
                         await RefreshDashboardAsync();
                         await Task.Run(async () => await _engine.StopProfileAsync(stopId));
-                        _status = StatusMessage.Closed(pName);
+                        SetStatus(StatusMessage.Closed(pName));
                         await RefreshDashboardAsync();
                     }
                     break;
@@ -439,10 +466,10 @@ public partial class MainWindow : Window
                 case "reloginProfile":
                     if (ReadProfileId(root, "id") is string relogId)
                     {
-                        _status = StatusMessage.ResettingSignIn();
+                        SetStatus(StatusMessage.ResettingSignIn());
                         await RefreshDashboardAsync();
                         await Task.Run(async () => await _engine.ResetAndLaunchSignInAsync(relogId));
-                        _status = StatusMessage.SignInReopened();
+                        SetStatus(StatusMessage.SignInReopened());
                         await RefreshDashboardAsync();
                     }
                     break;
@@ -454,7 +481,7 @@ public partial class MainWindow : Window
                         var targetProfile = _engine.Config.Profiles.FirstOrDefault(p =>
                             string.Equals(p.Id, deleteId, StringComparison.OrdinalIgnoreCase));
 
-                        _status = StatusMessage.Removing(delDisk);
+                        SetStatus(StatusMessage.Removing(delDisk));
                         await RefreshDashboardAsync();
 
                         await Task.Run(async () =>
@@ -466,16 +493,16 @@ public partial class MainWindow : Window
                             _engine.RemoveProfile(deleteId, delDisk);
                         });
 
-                        _status = targetProfile?.IsDefaultProfile == true
+                        SetStatus(targetProfile?.IsDefaultProfile == true
                             ? StatusMessage.HidPrimary()
-                            : StatusMessage.Removed(delDisk);
+                            : StatusMessage.Removed(delDisk));
                         await RefreshDashboardAsync();
                     }
                     break;
 
                 case "restoreDefault":
                     await Task.Run(() => _engine.RestoreDefaultProfile());
-                    _status = StatusMessage.RestoredPrimary();
+                    SetStatus(StatusMessage.RestoredPrimary());
                     await RefreshDashboardAsync();
                     break;
 
@@ -494,7 +521,8 @@ public partial class MainWindow : Window
         {
             // Reported once, in the footer (localized st_actionError). If even that refresh fails, log it rather
             // than letting it reach the error dialog as a second report of the same failure (AGS-2-CR1 #10).
-            _status = StatusMessage.ActionError(ex.Message);
+            var error = StatusMessage.ActionError(ex.Message);
+            SetStatus(error);
             try { await RefreshDashboardAsync(); }
             catch (Exception again) { App.LogError(again); }
         }
@@ -526,7 +554,7 @@ public partial class MainWindow : Window
             catch (MaskedNameException)
             {
                 // A privacy-mode mask is never stored as a name (it would become the id and vault folder).
-                _status = StatusMessage.NameIsMask();
+                SetStatus(StatusMessage.NameIsMask());
                 await RefreshDashboardAsync();
                 return;
             }
@@ -534,11 +562,11 @@ public partial class MainWindow : Window
             if (openAndSignIn)
             {
                 await Task.Run(async () => await _engine.SwitchToProfileAsync(created.Id));
-                _status = StatusMessage.OpenedForSignIn(created.DisplayName);
+                SetStatus(StatusMessage.OpenedForSignIn(created.DisplayName));
             }
             else
             {
-                _status = StatusMessage.Created(created.DisplayName);
+                SetStatus(StatusMessage.Created(created.DisplayName));
             }
         }
         else
@@ -555,11 +583,11 @@ public partial class MainWindow : Window
             _engine.UsageTracker.SetTierOverride(editingId, tierOverride);
             if (!existing.IsDefaultProfile && _engine.IsSharedChatsEnabled(existing) != shareChats)
             {
-                _status = StatusMessage.UpdatingShare(name);
+                SetStatus(StatusMessage.UpdatingShare(name));
                 await RefreshDashboardAsync();
                 await Task.Run(async () => await _engine.SetSharedChatsAsync(editingId, shareChats));
             }
-            _status = StatusMessage.Updated(name);
+            SetStatus(StatusMessage.Updated(name));
         }
 
         await RefreshDashboardAsync();
@@ -577,7 +605,8 @@ public partial class MainWindow : Window
         var profiles = _engine.Config.Profiles.ToList();
         var isBusy = _isBusySwitching;
         var busyId = _busyProfileId;
-        var status = _status;
+        var footer = _footer.Read();
+        var status = footer.Message;
         var prefs = CurrentPreferences();
         var calibration = new Dictionary<string, double>(_engine.Config.QuotaCalibration ?? new Dictionary<string, double>());
         var runningMap = await Task.Run(() =>
@@ -627,6 +656,9 @@ public partial class MainWindow : Window
         _trayService?.SetPrivacy(prefs.PrivacyMode);
         _trayService?.UpdateMenu(profiles, runningMap);
 
+        // a newer footer line was written while this pass ran: posting this state would flash the older line back; the
+        // writer of the newer line asked for a pass, and the coalescer runs one more (returned true)
+        if (_footer.IsStale(footer)) return true;
         var envelope = JsonSerializer.Serialize(new { type = "state", payload = result.state }, CamelCaseJson);
         WebView.CoreWebView2.PostWebMessageAsJson(envelope);
         return !Equals(prefs, CurrentPreferences());
@@ -647,7 +679,7 @@ public partial class MainWindow : Window
         _busyProfileId = profile.Id;
         try
         {
-            _status = StatusMessage.Switching(profile.DisplayName);
+            SetStatus(StatusMessage.Switching(profile.DisplayName));
             await RefreshDashboardAsync();
 
             await Task.Run(async () => await _engine.SwitchToProfileAsync(profileId));
@@ -655,13 +687,13 @@ public partial class MainWindow : Window
             _engine.UsageTracker.SaveLedger();
             await Task.Delay(450);
 
-            _status = wasAuth
+            SetStatus(wasAuth
                 ? StatusMessage.Active(profile.DisplayName)
-                : StatusMessage.OpenedForSignIn(profile.DisplayName);
+                : StatusMessage.OpenedForSignIn(profile.DisplayName));
         }
         catch (Exception ex)
         {
-            _status = StatusMessage.SwitchError(ex.Message);
+            SetStatus(StatusMessage.SwitchError(ex.Message));
         }
         finally
         {

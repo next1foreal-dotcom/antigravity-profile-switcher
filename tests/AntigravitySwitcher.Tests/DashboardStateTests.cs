@@ -188,6 +188,9 @@ public class DashboardStateTests
             StatusMessage.SwitchError("boom"), StatusMessage.ActionError("boom"),
             StatusMessage.NameIsMask(),
             StatusMessage.ConnectOpened("A"), StatusMessage.ConnectAlreadyOpen(), StatusMessage.ConnectUnavailable(),
+            StatusMessage.ConnectOpening("A"), StatusMessage.ConnectFailed(),
+            StatusMessage.RefreshedOfficial(), StatusMessage.RefreshedFloor(5), StatusMessage.RefreshedFloor(0),
+            StatusMessage.RefreshedReadFailed(),
         };
 
         var tones = new[] { "busy", "ok", "attention", "error", "info", "neutral" };

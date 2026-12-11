@@ -74,6 +74,9 @@ public sealed class OfficialQuotaReader
     private bool _consoleSlotTaken;   // the one agy slot, held by the sign-in console; set and cleared under _gate
     private bool _othersRequested;
     private bool _manualRequested;
+    // the refresh clicks waiting for their outcome (AGS-8), one per click: completed by the tick that serves them, never
+    // by the page. A click that arrives after a tick took the list waits for a later tick, never for earlier reads.
+    private readonly List<TaskCompletionSource<RefreshQuotaOutcome>> _manualWaiters = new();
     private volatile bool _windowVisible;
 
     public OfficialQuotaReader(
@@ -112,15 +115,40 @@ public sealed class OfficialQuotaReader
     /// A window-shown or manual-refresh request, registered when it happens (not when a dashboard pass happens to run),
     /// so it is served by the next tick whatever the host's refresh coalescing does. Kept while busy; a hidden window
     /// drops the request for the other accounts at the next tick.
+    /// For a refresh click the returned ticket completes with what the reads this click caused came to (AGS-8): off at
+    /// once when the switch is off; otherwise when the tick that serves the click has finished every read it started, or
+    /// found nothing due. Every click gets its own ticket; it reports only the tick that served this click, never the
+    /// reads of an earlier click that were already running (AGS-8 R1, m4). Nothing here starts agy.
     /// </summary>
-    public void Request(QuotaTrigger trigger)
+    public QuotaRequestTicket Request(QuotaTrigger trigger)
     {
-        if (trigger == QuotaTrigger.Poll) return;
+        if (trigger == QuotaTrigger.Poll) return QuotaRequestTicket.None;
         lock (_gate)
         {
             _othersRequested = true;
-            if (trigger == QuotaTrigger.ManualRefresh) _manualRequested = true;
+            if (trigger != QuotaTrigger.ManualRefresh) return QuotaRequestTicket.None;
+            _manualRequested = true;
+            if (!Enabled) return new QuotaRequestTicket(Task.FromResult(new RefreshQuotaOutcome(RefreshQuotaResult.Off)));
+            var waiter = new TaskCompletionSource<RefreshQuotaOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _manualWaiters.Add(waiter);
+            return new QuotaRequestTicket(waiter.Task);
         }
+    }
+
+    /// <summary>
+    /// Nothing was read for a click: the age of the most recent read of the active account when it is connected, else of
+    /// the most recently read connected account; nothing connected at all = <see cref="RefreshQuotaResult.NothingConnected"/>.
+    /// Called under <see cref="_gate"/>.
+    /// </summary>
+    private RefreshQuotaOutcome NothingReadOutcome(string? activeProfileId)
+    {
+        DateTime? last = null;
+        if (activeProfileId != null && _accounts.TryGetValue(activeProfileId, out var active) && active.State == OfficialLink.Connected)
+            last = active.LastReadUtc;
+        last ??= _accounts.Values.Where(a => a.State == OfficialLink.Connected && a.LastReadUtc != null).Max(a => a.LastReadUtc);
+        if (last is not { } at) return new RefreshQuotaOutcome(RefreshQuotaResult.NothingConnected);
+        var minutes = (int)Math.Floor((_clock() - at).TotalMinutes);
+        return new RefreshQuotaOutcome(RefreshQuotaResult.Floor, Math.Max(0, minutes));
     }
 
     /// <summary>The account to read every 5 minutes: the last-switched account if it is running, else the only running one.</summary>
@@ -188,10 +216,19 @@ public sealed class OfficialQuotaReader
         lock (_gate)
         {
             if (!windowVisible) _othersRequested = false;
-            if (!Enabled) return null;
+            if (!Enabled)
+            {
+                // the switch is off: a waiting click learns it now (the request itself is kept, as before)
+                foreach (var off in _manualWaiters) off.TrySetResult(new RefreshQuotaOutcome(RefreshQuotaResult.Off));
+                _manualWaiters.Clear();
+                return null;
+            }
             if (_inFlight is { IsCompleted: false } || _consoleSlotTaken) return null;
             bool manual = _manualRequested;          // a refresh click, kept until a tick could act on it
             _manualRequested = false;
+            // this tick serves the clicks registered so far, so it reports to exactly those
+            var waiters = manual ? _manualWaiters.ToArray() : Array.Empty<TaskCompletionSource<RefreshQuotaOutcome>>();
+            if (manual) _manualWaiters.Clear();
 
             var now = _clock();
             var jobs = new List<Job>();
@@ -227,32 +264,62 @@ public sealed class OfficialQuotaReader
                 a.RecheckPending = false;
             }
             if (othersServed || !windowVisible) _othersRequested = false;
-            if (jobs.Count == 0) return null;
+            if (jobs.Count == 0)
+            {
+                var nothing = NothingReadOutcome(activeProfileId);
+                foreach (var w in waiters) w.TrySetResult(nothing);
+                return null;
+            }
 
             // active account first, then the others in list order
             jobs = jobs.OrderByDescending(j => j.IsActive).ToList();
-            _inFlight = Task.Run(() => RunJobsAsync(jobs));
+            _inFlight = Task.Run(async () =>
+            {
+                RefreshQuotaOutcome outcome;
+                try { outcome = await RunJobsAsync(jobs, activeProfileId).ConfigureAwait(false); }
+                catch { outcome = new RefreshQuotaOutcome(RefreshQuotaResult.Failed); }
+                foreach (var w in waiters) w.TrySetResult(outcome);   // after the readings are stored
+            });
             return _inFlight;
         }
     }
 
-    private async Task RunJobsAsync(IReadOnlyList<Job> jobs)
+    /// <summary>What one job came to, for the refresh click's outcome.</summary>
+    private enum JobResult { Read, Failed, NoRead }
+
+    /// <summary>Runs the jobs one after another and sums them up: any read = read, else any failure = failed, else nothing read.</summary>
+    private async Task<RefreshQuotaOutcome> RunJobsAsync(IReadOnlyList<Job> jobs, string? activeProfileId)
     {
         string? exe;
         try
         {
             exe = _locateAgy();
-            if (exe == null) return;   // no agy: nothing to do, nothing to log
-            var version = _probeVersion(exe);
-            if (version == null || version < AgyCommands.MinimumVersion) return;
+            var version = exe == null ? null : _probeVersion(exe);
+            if (exe == null || version == null || version < AgyCommands.MinimumVersion) exe = null;
         }
-        catch { return; }
+        catch { exe = null; }
+        if (exe == null)
+        {
+            // no usable agy: nothing to do, nothing to log. A click with a connected account could not be read.
+            lock (_gate)
+                return _accounts.Values.Any(a => a.State == OfficialLink.Connected)
+                    ? new RefreshQuotaOutcome(RefreshQuotaResult.Failed)
+                    : new RefreshQuotaOutcome(RefreshQuotaResult.NothingConnected);
+        }
 
+        bool read = false, failed = false;
         foreach (var job in jobs)
         {
-            try { await ReadOneAsync(exe, job).ConfigureAwait(false); }
-            catch { /* keep the last good reading; no dialogs, no output in the log */ }
+            JobResult r;
+            try { r = await ReadOneAsync(exe, job).ConfigureAwait(false); }
+            catch { r = JobResult.Failed; /* keep the last good reading; no dialogs, no output in the log */ }
+            read |= r == JobResult.Read;
+            failed |= r == JobResult.Failed;
         }
+        if (read) return new RefreshQuotaOutcome(RefreshQuotaResult.Read);
+        if (failed) return new RefreshQuotaOutcome(RefreshQuotaResult.Failed);
+        if (!Enabled) return new RefreshQuotaOutcome(RefreshQuotaResult.Off);
+        lock (_gate) return NothingReadOutcome(activeProfileId);
     }
 
 
@@ -271,9 +338,9 @@ public sealed class OfficialQuotaReader
         }
     }
 
-    private async Task ReadOneAsync(string exe, Job job)
+    private async Task<JobResult> ReadOneAsync(string exe, Job job)
     {
-        if (!MayStart(job)) { Unstamp(job); return; }
+        if (!MayStart(job)) { Unstamp(job); return JobResult.NoRead; }
         if (job.CheckState)
         {
             var login = await _runner.RunAsync(exe, AgyCommand.LoginStatus, job.Home).ConfigureAwait(false);
@@ -287,22 +354,25 @@ public sealed class OfficialQuotaReader
                 a.StateCheckedUtc = _clock();
                 if (state is OfficialLink.NotConnected or OfficialLink.Mismatch) a.Reading = null;   // never someone else's numbers
             }
-            if (state != OfficialLink.Connected) return;
+            if (state == OfficialLink.Error) return JobResult.Failed;
+            if (state != OfficialLink.Connected) return JobResult.NoRead;
         }
 
-        if (!MayStart(job)) return;
+        if (!MayStart(job)) return JobResult.NoRead;
         var usage = await _runner.RunAsync(exe, AgyCommand.UsageJson, job.Home).ConfigureAwait(false);
         if (usage.TimedOut || usage.ExitCode != 0)
         {
             _log?.Invoke("agy usage --json exit " + ExitText(usage));
-            return;
+            return JobResult.Failed;
         }
         var reading = AgyOutput.ParseUsage(usage.StdOut, _clock());
-        if (reading == null) return;
+        if (reading == null) return JobResult.Failed;
         lock (_gate)
         {
             var a = _accounts[job.ProfileId];
-            if (a.State == OfficialLink.Connected) a.Reading = reading;
+            if (a.State != OfficialLink.Connected) return JobResult.NoRead;
+            a.Reading = reading;
+            return JobResult.Read;
         }
     }
 

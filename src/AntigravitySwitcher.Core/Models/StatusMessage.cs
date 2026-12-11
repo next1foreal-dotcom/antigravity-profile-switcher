@@ -28,6 +28,8 @@ public sealed record StatusMessage(string Key, IReadOnlyDictionary<string, strin
         "st_switchError", "st_actionError",
         "st_nameIsMask",
         "st_connectOpened", "st_connectAlreadyOpen", "st_connectUnavailable",
+        "st_connectOpening", "st_connectFailed",
+        "st_refreshedOfficial", "st_refreshedFloor", "st_refreshedFloorJustNow", "st_refreshedReadFailed",
     };
 
     private static StatusMessage Of(string key, string tone, params (string Name, string Value)[] args) =>
@@ -58,5 +60,21 @@ public sealed record StatusMessage(string Key, IReadOnlyDictionary<string, strin
     public static StatusMessage ConnectUnavailable() => Of("st_connectUnavailable", ToneError);
     public static StatusMessage ConnectOpening(string name) => Of("st_connectOpening", ToneAttention, ("n", name));
     public static StatusMessage ConnectFailed() => Of("st_connectFailed", ToneError);
+    // AGS-8: what one refresh click came to, said after the click finished (the official reads it caused included).
+    public static StatusMessage RefreshedOfficial() => Of("st_refreshedOfficial", ToneOk);
+    public static StatusMessage RefreshedFloor(int minutes) => minutes < 1
+        ? Of("st_refreshedFloorJustNow", ToneInfo)
+        : Of("st_refreshedFloor", ToneInfo, ("m", minutes.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+    public static StatusMessage RefreshedReadFailed() => Of("st_refreshedReadFailed", ToneAttention);
+
+    /// <summary>The footer after a refresh click: read, floor, off / nothing connected (the plain line), failed or capped.</summary>
+    public static StatusMessage ForRefresh(RefreshQuotaOutcome outcome) => outcome.Result switch
+    {
+        RefreshQuotaResult.Read => RefreshedOfficial(),
+        RefreshQuotaResult.Floor => RefreshedFloor(outcome.MinutesSinceRead),
+        RefreshQuotaResult.Failed or RefreshQuotaResult.TimedOut => RefreshedReadFailed(),
+        _ => Refreshed(),   // off, or no account connected
+    };
+
     public static StatusMessage ActionError(string detail) => Of("st_actionError", ToneError, ("msg", detail));
 }

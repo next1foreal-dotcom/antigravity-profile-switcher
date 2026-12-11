@@ -320,6 +320,69 @@
     return { menus, connectText, connectTip, postedConnect, menuOpenAfterConnect, connectedText, postedConnected, en, zh, tip, zhConnect, zhConnectTip, zhConnected, postedPrivacy, privMismatch };
   };
 
+  // AGS-8: the refresh button spins from the click until the host's "refreshDone" (or the 35 s cap); clicks meanwhile
+  // post nothing; a state poll does not end it. The cap timer is captured, not waited for (the harness has 20 s of time).
+  S.refreshButton = async () => {
+    __deliver(STATE(PLAIN, false)); await tick(20);
+    const b = $("#btnRefresh");
+    const read = () => ({ spinning: b.classList.contains("spinning"), busy: b.getAttribute("aria-busy"),
+      anim: getComputedStyle(b.querySelector("svg")).animationName });
+    const refreshes = () => __posted.filter(p => p.action === "refresh").length;
+    const before = read();
+    __posted.length = 0;
+    b.click(); await tick(10);
+    const afterClick = read(), postedAfterClick = refreshes();
+    b.click(); b.click(); await tick(10);                         // ignored while busy
+    const postedWhileBusy = refreshes();
+    __deliver(STATE(PLAIN, false)); await tick(20);               // a 2 s poll during the refresh
+    const afterPoll = read();
+    __deliver({ type: "refreshDone" }); await tick(10);
+    const afterDone = read();
+    // the cap: capture the timer the next click arms, then fire it by hand
+    const realSet = window.setTimeout, timers = [];
+    window.setTimeout = (fn, ms, ...rest) => { timers.push({ fn, ms }); return realSet(() => {}, 0); };
+    try { b.click(); } finally { window.setTimeout = realSet; }
+    const afterSecondClick = read(), postedSecond = refreshes();
+    const cap = timers.find(t => t.ms === 35000);
+    const capMs = timers.map(t => t.ms);
+    if (cap) cap.fn();
+    const afterCap = read();
+    b.click(); await tick(10);
+    const afterThirdClick = read(), postedThird = refreshes();
+    __deliver({ type: "refreshDone" }); await tick(10);
+    return { before, afterClick, postedAfterClick, postedWhileBusy, afterPoll, afterDone, afterSecondClick, postedSecond,
+             capMs, afterCap, afterThirdClick, postedThird, end: read() };
+  };
+
+  // AGS-8: the official read time in the tooltip follows each new state, without reopening the window.
+  S.officialTime = async () => {
+    const hhmm = ageMin => { const d = new Date(Date.now() - ageMin * 60000); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+    const withAge = age => [ACC("alex-sample-example-com", "alex.sample@example.com", { isRunning: true, isSoleActive: true, pids: [4242],
+      quota: [Q("claudeGpt", { pct5h: 40, official5h: true, officialAge5hMinutes: age, pct7d: 50, official7d: true, officialAge7dMinutes: age }), Q("gemini")] })];
+    const tipNow = () => $("#list .row .u-line").getAttribute("title");
+    __deliver(STATE(withAge(23), false)); await tick(20);
+    const old = { tip: tipNow(), expect: hhmm(23) };
+    __deliver(STATE(withAge(0), false)); await tick(20);
+    const fresh = { tip: tipNow(), expect: hhmm(0) };
+    return { old, fresh };
+  };
+
+  // AGS-8: the footer lines for a refresh click, in both languages.
+  S.refreshFooter = async () => {
+    const lines = {};
+    const msgs = { read: { key: "st_refreshedOfficial", tone: "ok" }, floor: { key: "st_refreshedFloor", args: { m: "12" }, tone: "info" },
+      just: { key: "st_refreshedFloorJustNow", tone: "info" }, failed: { key: "st_refreshedReadFailed", tone: "attention" },
+      plain: { key: "st_refreshed", tone: "info" } };
+    for (const L of ["en", "zh"]) {
+      if (lang() !== L) { toggleLang(); await tick(10); }
+      for (const [k, m] of Object.entries(msgs)) {
+        __deliver(STATE(PLAIN, false, { status: m })); await tick(10);
+        lines[L + "_" + k] = $("#status").textContent;
+      }
+    }
+    return lines;
+  };
+
   window.__runScenario = name => {
     setTimeout(async () => {
       let result;

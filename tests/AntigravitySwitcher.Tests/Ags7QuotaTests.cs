@@ -10,7 +10,7 @@ namespace AntigravitySwitcher.Tests;
 /// refresh and at most every 30 min, one process at a time, nothing hidden except the active account); and the
 /// user-clicked visible sign-in. No test starts agy: the reader gets a fake runner. Identities are synthetic.
 /// </summary>
-public class Ags7QuotaTests : IDisposable
+public partial class Ags7QuotaTests : IDisposable
 {
     private readonly string _tempRoot = Path.Combine(Path.GetTempPath(), "AgAgs7Tests_" + Guid.NewGuid().ToString("N"));
     private static readonly DateTime T0 = new(2026, 12, 11, 12, 0, 0, DateTimeKind.Utc);
